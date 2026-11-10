@@ -1,0 +1,16 @@
+﻿编号,类型,问题,标注答案章节,纯向量首次命中排名,RRF首次命中排名,纯向量Top5命中,RRF_Top5命中
+K1,exact_term,conversation_event 的 call_id 字段用来关联什么？,1. conversation_event（会话事件）,1,1,True,True
+K2,exact_term,research_task_progress 的联合主键包含哪些字段？,2. research_task_progress（研究任务进度）,1,1,True,True
+K3,exact_term,graphcheckpoint 的 next_node_id 和 state_data 各自保存什么？,6. graphcheckpoint（研究图保存点）,1,1,True,True
+K4,exact_term,WorkingContext.openRun 后首次 prepare 会做什么？,主调用链,1,1,True,True
+K5,exact_term,JTokkitTokenCountEstimator 在项目里如何估算 Token？,Token 与压缩,1,1,True,True
+S1,semantic_paraphrase,聊得太久放不下模型输入时，系统怎样精简旧对话又留下原文？,Token 与压缩,5,1,True,True
+S2,semantic_paraphrase,程序意外退出后，怎样沿用之前的问题继续，并且不重新获得一份工具额度？,停止与恢复,1,1,True,True
+S3,semantic_paraphrase,我只想翻看过去说过的话，应该从哪个接口按页取更早的消息？,接口,2,1,True,True
+S4,semantic_paraphrase,同一份资料被修改后再次上传，系统会先清理旧内容，还是先保证新内容写入成功？,研究规则,8,前6输出未命中,False,False
+S5,semantic_paraphrase,只搜到了网页标题和链接，没有能读的内容，系统能据此给出有依据的结论吗？,研究规则,2,1,True,True
+C1,similar_content,不是保存图节点位置，而是保存 DEEP 任务中间结果和验收状态的那张表叫什么？,数据分别放在哪里；2. research_task_progress（研究任务进度）,1,1,True,True
+C2,similar_content,保存点所属的内部会话 UUID 与业务会话名称，在哪张表里建立对应关系？,5. graphthread（研究图会话）,1,1,True,True
+C3,similar_content,查看状态、继续原轮和终止本轮这三种操作分别使用哪个 HTTP 接口？,接口,1,1,True,True
+C4,similar_content,入口和最终回答之外，任务规划与证据判断会不会自动带上整段历史对话？,数据分别放在哪里；Token 与压缩,1,1,True,True
+C5,similar_content,已有有效保存点的一轮异常中断，与主动停止的一轮，恢复资格是否相同？,停止与恢复；待实现,1,1,True,True

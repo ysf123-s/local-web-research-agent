@@ -1,0 +1,301 @@
+{
+  "created_at": "2026-11-10T11:01:00.975104+00:00",
+  "purpose": "Top-5 parent-chapter hit comparison, not generated-answer accuracy",
+  "label_method": "Assistant annotated directly from source documents before retrieval; no independent human review",
+  "category_counts": {
+    "exact_term": 5,
+    "semantic_paraphrase": 5,
+    "similar_content": 5
+  },
+  "questions": [
+    {
+      "id": "K1",
+      "category": "exact_term",
+      "query": "conversation_event 的 call_id 字段用来关联什么？",
+      "gold_parent_ids": [
+        "project-doc-2:parent:1"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-2:parent:1",
+          "title": "1. conversation_event（会话事件）",
+          "supporting_quotes": [
+            "关联一次调用及其结果"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "K2",
+      "category": "exact_term",
+      "query": "research_task_progress 的联合主键包含哪些字段？",
+      "gold_parent_ids": [
+        "project-doc-2:parent:2"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-2:parent:2",
+          "title": "2. research_task_progress（研究任务进度）",
+          "supporting_quotes": [
+            "联合主键：`thread_id`、`turn_id`、`phase`"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "K3",
+      "category": "exact_term",
+      "query": "graphcheckpoint 的 next_node_id 和 state_data 各自保存什么？",
+      "gold_parent_ids": [
+        "project-doc-2:parent:6"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-2:parent:6",
+          "title": "6. graphcheckpoint（研究图保存点）",
+          "supporting_quotes": [
+            "下一步执行的节点",
+            "编码后的图状态"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "K4",
+      "category": "exact_term",
+      "query": "WorkingContext.openRun 后首次 prepare 会做什么？",
+      "gold_parent_ids": [
+        "project-doc-3:parent:1"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-3:parent:1",
+          "title": "主调用链",
+          "supporting_quotes": [
+            "首次 prepare 读取摘要与未覆盖历史，计算历史 Token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "K5",
+      "category": "exact_term",
+      "query": "JTokkitTokenCountEstimator 在项目里如何估算 Token？",
+      "gold_parent_ids": [
+        "project-doc-3:parent:5"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-3:parent:5",
+          "title": "Token 与压缩",
+          "supporting_quotes": [
+            "Spring AI 的 JTokkitTokenCountEstimator 估算文本及角色名，每条消息另预留 4 Token"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S1",
+      "category": "semantic_paraphrase",
+      "query": "聊得太久放不下模型输入时，系统怎样精简旧对话又留下原文？",
+      "gold_parent_ids": [
+        "project-doc-3:parent:5"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-3:parent:5",
+          "title": "Token 与压缩",
+          "supporting_quotes": [
+            "超预算时用“已有摘要 + 较旧历史”生成新摘要",
+            "完整原文继续留在数据库"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "category": "semantic_paraphrase",
+      "query": "程序意外退出后，怎样沿用之前的问题继续，并且不重新获得一份工具额度？",
+      "gold_parent_ids": [
+        "project-doc-3:parent:6"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-3:parent:6",
+          "title": "停止与恢复",
+          "supporting_quotes": [
+            "resume 沿用原问题和轮次",
+            "延续原工具预算"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S3",
+      "category": "semantic_paraphrase",
+      "query": "我只想翻看过去说过的话，应该从哪个接口按页取更早的消息？",
+      "gold_parent_ids": [
+        "project-doc-1:parent:5"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-1:parent:5",
+          "title": "接口",
+          "supporting_quotes": [
+            "GET /research/messages",
+            "分页读原始消息"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S4",
+      "category": "semantic_paraphrase",
+      "query": "同一份资料被修改后再次上传，系统会先清理旧内容，还是先保证新内容写入成功？",
+      "gold_parent_ids": [
+        "project-doc-1:parent:6"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-1:parent:6",
+          "title": "研究规则",
+          "supporting_quotes": [
+            "重入库先写新片段，再清理旧片段"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S5",
+      "category": "semantic_paraphrase",
+      "query": "只搜到了网页标题和链接，没有能读的内容，系统能据此给出有依据的结论吗？",
+      "gold_parent_ids": [
+        "project-doc-1:parent:6"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-1:parent:6",
+          "title": "研究规则",
+          "supporting_quotes": [
+            "只有标题/URL 或搜索 API 单独生成的答案不足以支持结论"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C1",
+      "category": "similar_content",
+      "query": "不是保存图节点位置，而是保存 DEEP 任务中间结果和验收状态的那张表叫什么？",
+      "gold_parent_ids": [
+        "project-doc-3:parent:2",
+        "project-doc-2:parent:2"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-3:parent:2",
+          "title": "数据分别放在哪里",
+          "supporting_quotes": [
+            "DEEP 任务中间结果、验收和已用预算",
+            "research_task_progress"
+          ]
+        },
+        {
+          "parent_id": "project-doc-2:parent:2",
+          "title": "2. research_task_progress（研究任务进度）",
+          "supporting_quotes": [
+            "保存深度研究任务的执行进度，供中断恢复使用"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "category": "similar_content",
+      "query": "保存点所属的内部会话 UUID 与业务会话名称，在哪张表里建立对应关系？",
+      "gold_parent_ids": [
+        "project-doc-2:parent:5"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-2:parent:5",
+          "title": "5. graphthread（研究图会话）",
+          "supporting_quotes": [
+            "框架生成的内部会话编号",
+            "项目传入的业务会话编号"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "category": "similar_content",
+      "query": "查看状态、继续原轮和终止本轮这三种操作分别使用哪个 HTTP 接口？",
+      "gold_parent_ids": [
+        "project-doc-1:parent:5"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-1:parent:5",
+          "title": "接口",
+          "supporting_quotes": [
+            "GET /research/status",
+            "POST /research/resume",
+            "POST /research/stop"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C4",
+      "category": "similar_content",
+      "query": "入口和最终回答之外，任务规划与证据判断会不会自动带上整段历史对话？",
+      "gold_parent_ids": [
+        "project-doc-3:parent:2",
+        "project-doc-3:parent:5"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-3:parent:2",
+          "title": "数据分别放在哪里",
+          "supporting_quotes": [
+            "只有入口和最终回答调用 WorkingContext",
+            "没有自动附带整段历史"
+          ]
+        },
+        {
+          "parent_id": "project-doc-3:parent:5",
+          "title": "Token 与压缩",
+          "supporting_quotes": [
+            "其他节点不自动附带历史"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C5",
+      "category": "similar_content",
+      "query": "已有有效保存点的一轮异常中断，与主动停止的一轮，恢复资格是否相同？",
+      "gold_parent_ids": [
+        "project-doc-3:parent:6",
+        "project-doc-4:parent:4"
+      ],
+      "label_evidence": [
+        {
+          "parent_id": "project-doc-3:parent:6",
+          "title": "停止与恢复",
+          "supporting_quotes": [
+            "已停止轮次不能继续",
+            "加载完整图状态及已保存任务进度"
+          ]
+        },
+        {
+          "parent_id": "project-doc-4:parent:4",
+          "title": "待实现",
+          "supporting_quotes": [
+            "已停止或被新轮取代的旧轮不能恢复"
+          ]
+        }
+      ]
+    }
+  ]
+}

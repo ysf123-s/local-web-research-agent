@@ -1,0 +1,29 @@
+# 用户问题
+{question}
+
+# 当前路线
+{route}
+
+# 本地检索证据
+{localEvidence}
+
+# 已通过任务验收的深度任务及证据编号关联（正文见本地和网页证据列表）
+{researchFindings}
+
+# 未通过验收的任务（只能用于说明缺口、冲突或未完成部分）
+{unresolvedFindings}
+
+# AI 搜索候选答案
+{webAnswer}
+
+# 搜索 API 内容片段及补读网页正文（含 evidenceId、URL 与 evidenceOrigin）
+{webEvidence}
+
+# 网页搜索状态
+{webStatus}
+
+# 网页搜索错误
+{webError}
+
+# 证据检查结果及未解决点
+{evidenceReport}

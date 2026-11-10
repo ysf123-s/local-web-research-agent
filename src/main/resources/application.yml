@@ -1,0 +1,83 @@
+spring:
+  application:
+    name: data-research-agent
+  datasource:
+    url: ${RESEARCH_PG_URL:jdbc:postgresql://127.0.0.1:5432/research_agent}
+    username: ${RESEARCH_PG_USER:research_app}
+    password: ${RESEARCH_PG_PASSWORD}
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema.sql
+  ai:
+    openai:
+      chat:
+        api-key: ${RESEARCH_CHAT_API_KEY}
+        base-url: ${RESEARCH_CHAT_BASE_URL}
+        options:
+          model: ${RESEARCH_CHAT_MODEL}
+      embedding:
+        api-key: ${DASHSCOPE_API_KEY}
+        base-url: https://dashscope.aliyuncs.com/compatible-mode
+        options:
+          model: ${RESEARCH_EMBEDDING_MODEL:qwen3.7-text-embedding-flash}
+    vectorstore:
+      pgvector:
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        initialize-schema: true
+server:
+  port: 8080
+research:
+  context:
+    model-window-tokens: 1050000
+    first-tier-input-tokens: 272000
+    summary-output-reserve-tokens: 20000
+    autocompact-buffer-tokens: 13000
+    recent-turns: 2
+  retrieval:
+    dense-top-k: 8
+    keyword-top-k: 8
+    final-top-k: 6
+  execution:
+    max-concurrency: 3
+    max-task-retries: 1
+    max-tool-calls: 12
+    max-llm-attempts: 2
+  web-search:
+    provider: tavily
+    fallback-provider: exa
+    fallback-cooldown-millis: 300000
+    enabled: true
+    page-timeout-millis: 5000
+    page-check-budget-millis: 10000
+    page-max-bytes: 1048576
+    read-timeout-millis: 10000
+    chat-read-timeout-millis: 30000
+    endpoint: https://api.tavily.com/search
+    api-key: ${TAVILY_API_KEY}
+    model: ''
+    max-tokens: 4000
+    extra-body:
+      search_depth: basic
+      max_results: 5
+      include_answer: false
+    exa:
+      endpoint: https://api.exa.ai/search
+      api-key: ${EXA_API_KEY}
+      type: auto
+      num-results: 5
+      highlight-max-characters: 500
+      read-timeout-millis: 15000
+  web-extract:
+    enabled: true
+    endpoint: https://api.tavily.com/extract
+    api-key: ${TAVILY_API_KEY}
+    extract-depth: basic
+    timeout-millis: 15000
+    exa:
+      enabled: true
+      endpoint: https://api.exa.ai/contents
+      api-key: ${EXA_API_KEY}
+      text-max-characters: 20000
+      timeout-millis: 15000

@@ -1,0 +1,606 @@
+{
+  "sources" : [ {
+    "sha256" : "213ea265d44153e81dad6e65791f158b7d5d332912a524d9f21ae6e3db293238",
+    "characters" : 2896,
+    "file" : "方向确认.md",
+    "source_id" : "project-doc-1"
+  }, {
+    "sha256" : "c6397da1759a005293f1dfd970aa23dd5102e875bb3e85e99bb0cec76654512c",
+    "characters" : 2057,
+    "file" : "数据库表说明.md",
+    "source_id" : "project-doc-2"
+  }, {
+    "sha256" : "64d55aec42475b513629bded7b4c3040515e1703ca438f3a0eb2a596b633688c",
+    "characters" : 3306,
+    "file" : "context-strategy.md",
+    "source_id" : "project-doc-3"
+  }, {
+    "sha256" : "7cd57b030a4268ba386d423e1158cb7483fcade53a047058655dfc0d062ebda8",
+    "characters" : 2554,
+    "file" : "改进路线图.md",
+    "source_id" : "project-doc-4"
+  } ],
+  "parents" : [ {
+    "title" : "本地 × 网页数据调研 Agent",
+    "id" : "project-doc-1:parent:0",
+    "text" : "# 本地 × 网页数据调研 Agent\n\n更新至 2026-11-02。面向本地单用户使用，从本地资料和公开网页获取信息，生成带来源的回答。",
+    "source_id" : "project-doc-1"
+  }, {
+    "title" : "主调用链",
+    "id" : "project-doc-1:parent:1",
+    "text" : "## 主调用链\n\n```text\n前端提问 → ResearchController 保存问题、开启本轮执行\n         → EntryNode 结合历史分类并生成检索词\n         ├─ DIRECT：保存直接回答 → 结束\n         ├─ SIMPLE：本地/网页检索 → 证据判断 → 最终回答\n         └─ DEEP：规划任务 → 按依赖执行与验收 → 证据判断 → 最终回答\n```\n\n证据不足时，SIMPLE 可以补搜或读页；DEEP 可以对原计划做一轮定向修复。图状态由 Spring AI Alibaba 管理，任务结果和保存点支持手动恢复。",
+    "source_id" : "project-doc-1"
+  }, {
+    "title" : "启动",
+    "id" : "project-doc-1:parent:2",
+    "text" : "## 启动\n\n需要 Java 17、Maven、Node.js 20.9+、带 pgvector 的 PostgreSQL，以及配置好的模型、Embedding 和搜索服务。\n\n1. 配置 `src/main/resources/application.yml` 中的数据库与供应商地址、密钥。\n2. 在项目根目录运行 `mvn spring-boot:run`，后端默认端口 8080。\n3. 另开终端，在 `frontend/` 运行 `npm ci`、`npm run dev`，访问 <http://localhost:3000>。\n\nWindows CMD 跨盘进入目录用 `cd /d 目录`；PowerShell 用 `Set-Location '目录'`。前端代理配置见 [前端说明](frontend/README.md)。",
+    "source_id" : "project-doc-1"
+  }, {
+    "title" : "代码从哪里看",
+    "id" : "project-doc-1:parent:3",
+    "text" : "## 代码从哪里看\n\n阅读顺序：`DataResearchAgentApplication` → `ResearchController` → `WorkflowAgentConfig` → `EntryNode` → `WorkingContext` → 对应研究节点。\n\n| 目录 | 职责 |\n| --- | --- |\n| `controller/` | 提问、状态、停止、恢复、历史与资料接口 |\n| `config/`、`Node/` | 图注册、条件路由和 8 个节点 |\n| `context/` | 会话事件、历史上下文及模型调用记录 |\n| `service/` | 资料入库、检索、网页工具、任务调度和引用检查 |\n| `mapper/` | MyBatis 接口，SQL 位于 resources 下同包同名 XML |\n| `src/main/resources/prompts/` | 各节点的提示词模板 |\n| `frontend/` | assistant-ui、React、Next.js 的 TypeScript 聊天界面 |\n\n依赖：Spring Boot 3.5.10、Spring AI 1.1.2、Spring AI Alibaba Graph 1.1.2.3、MyBatis Starter 3.0.5。",
+    "source_id" : "project-doc-1"
+  }, {
+    "title" : "8 个节点",
+    "id" : "project-doc-1:parent:4",
+    "text" : "## 8 个节点\n\n| 节点 | 作用 |\n| --- | --- |\n| EntryNode | 选择 DIRECT / LOCAL_DATA / WEB / BOTH 及 SIMPLE / DEEP，直接回答或生成检索词 |\n| ResearchPlanNode | 将 DEEP 问题拆为 2～4 个检索任务，注明依赖和完成条件 |\n| ResearchTaskSchedulerNode | 按依赖执行、验收和修复任务；复用已保存进度 |\n| LocalRetrievalNode | 向量与关键词混合检索，单通道失败保留另一通道结果 |\n| WebResearchNode | 搜索网页，保存答案、可读片段及候选来源 |\n| WebSourceCheckNode | 按需读取候选页面并更新证据 |\n| EvidenceGateNode | 判断证据是否充分，选择回答、补搜、读页或任务修复 |\n| FinalAnswerNode | 生成结论和引用，校验来源并保存完整结果 |",
+    "source_id" : "project-doc-1"
+  }, {
+    "title" : "接口",
+    "id" : "project-doc-1:parent:5",
+    "text" : "## 接口\n\n| 接口 | 参数与用途 |\n| --- | --- |\n| `GET /research/ask` | `question`、`threadId`：创建新轮，返回会话和轮次编号 |\n| `GET /research/status` | `threadId`、可选 `turnId`：查看状态、保存点和恢复条件 |\n| `POST /research/resume` | `threadId`、`turnId`：继续原轮 |\n| `POST /research/stop` | `threadId`、`turnId`：终止本轮，等待退出后允许新问题 |\n| `GET /research/threads` | `beforeId`、`limit`：分页列出会话，默认每页 30 个 |\n| `GET /research/messages` | `threadId`、`beforeId`、`limit`：分页读原始消息，默认每页 50 条 |\n| `POST /research/sources` | `sourceId`、`sourceType`，请求体为纯文本：分块、向量化并入库 |\n| `GET /research/sources/search` | `query`、`topK`：直接测试向量检索，默认返回 5 条 |",
+    "source_id" : "project-doc-1"
+  }, {
+    "title" : "研究规则",
+    "id" : "project-doc-1:parent:6",
+    "text" : "## 研究规则\n\n- 本地资料按父章节/子片段入库；向量与关键词结果融合，中文关键词用 Jieba 分词。重入库先写新片段，再清理旧片段。\n- 搜索片段具有来源 URL、编号和可读内容时可作为证据；只有标题/URL 或搜索 API 单独生成的答案不足以支持结论。必要时补读网页，返回最多 3 段、每段 700 字符。\n- SIMPLE 最多两次搜索、两页补读。DEEP 共享工具预算，默认 12 次；任务内部最多重试一次，固定计划最多修复一轮。\n- 计划只拆分需要新资料的任务，计算和汇总留给最终回答。最终结论按证据编号关联本轮来源；关键词重合只作诊断。\n- 提示词先核对事实与适用条件，再判断充分性或冲突，SIMPLE/DEEP 分段说明；不同版本或配置的差异不能直接视为冲突。\n- 停止在节点和任务边界生效，在途外部请求可能先返回。工具失败或降级会保留 PARTIAL 和错误信息。",
+    "source_id" : "project-doc-1"
+  }, {
+    "title" : "进一步阅读",
+    "id" : "project-doc-1:parent:7",
+    "text" : "## 进一步阅读\n\n- [上下文策略](context-strategy.md)：历史消息、运行内存、压缩与恢复。\n- [当前进度](改进路线图.md)：已完成、待验证、待实现及暂缓事项。\n- [数据库表说明](数据库表说明.md)：每张表的用途和字段。\n- [变更记录](CHANGELOG.md)：近期改动及完整历史归档。",
+    "source_id" : "project-doc-1"
+  }, {
+    "title" : "数据库表说明",
+    "id" : "project-doc-2:parent:0",
+    "text" : "# 数据库表说明\r\n\r\n按当前项目代码整理，以下说明每张表的用途和字段含义。",
+    "source_id" : "project-doc-2"
+  }, {
+    "title" : "1. conversation_event（会话事件）",
+    "id" : "project-doc-2:parent:1",
+    "text" : "## 1. conversation_event（会话事件）\r\n\r\n保存对话消息、工具与模型调用记录、压缩摘要。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `id` | `BIGINT`，自增主键 | 事件编号 |\r\n| `thread_id` | `TEXT` | 业务会话编号 |\r\n| `turn_id` | `TEXT` | 一轮问题编号 |\r\n| `event_type` | `TEXT` | 事件类型，例如用户消息、助手消息 |\r\n| `call_id` | `TEXT`，可空 | 关联一次调用及其结果 |\r\n| `payload` | `JSONB` | 事件的具体内容 |\r\n| `created_at` | `TIMESTAMPTZ` | 创建时间，默认当前时间 |",
+    "source_id" : "project-doc-2"
+  }, {
+    "title" : "2. research_task_progress（研究任务进度）",
+    "id" : "project-doc-2:parent:2",
+    "text" : "## 2. research_task_progress（研究任务进度）\r\n\r\n保存深度研究任务的执行进度，供中断恢复使用。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `thread_id` | `TEXT` | 业务会话编号 |\r\n| `turn_id` | `TEXT` | 一轮问题编号 |\r\n| `phase` | `TEXT` | `INITIAL` 表示初次执行，`REPAIR` 表示修复 |\r\n| `payload` | `JSONB` | 任务计划、已有结果与执行进度 |\r\n| `updated_at` | `TIMESTAMPTZ` | 最近更新时间 |\r\n\r\n联合主键：`thread_id`、`turn_id`、`phase`。",
+    "source_id" : "project-doc-2"
+  }, {
+    "title" : "3. research_turn_stop（轮次停止请求）",
+    "id" : "project-doc-2:parent:3",
+    "text" : "## 3. research_turn_stop（轮次停止请求）\r\n\r\n保存指定轮次的停止请求，存在记录即表示已请求停止。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `thread_id` | `TEXT` | 业务会话编号 |\r\n| `turn_id` | `TEXT` | 要停止的轮次编号 |\r\n| `requested_at` | `TIMESTAMPTZ` | 请求停止的时间 |\r\n\r\n联合主键：`thread_id`、`turn_id`。",
+    "source_id" : "project-doc-2"
+  }, {
+    "title" : "4. vector_store（资料向量）",
+    "id" : "project-doc-2:parent:4",
+    "text" : "## 4. vector_store（资料向量）\r\n\r\n保存上传资料的文本片段、来源信息和语义向量，由 Spring AI 管理。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `id` | `UUID`，主键 | 资料片段的存储编号 |\r\n| `content` | `TEXT` | 片段正文 |\r\n| `metadata` | `JSON` | 来源、父章节、原文位置等信息 |\r\n| `embedding` | `vector(n)` | 片段的语义向量，`n` 表示维度 |",
+    "source_id" : "project-doc-2"
+  }, {
+    "title" : "5. graphthread（研究图会话）",
+    "id" : "project-doc-2:parent:5",
+    "text" : "## 5. graphthread（研究图会话）\r\n\r\n保存研究图的会话登记，由 Spring AI Alibaba 管理。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `thread_id` | `UUID`，主键 | 框架生成的内部会话编号 |\r\n| `thread_name` | `VARCHAR(255)` | 项目传入的业务会话编号 |\r\n| `is_released` | `BOOLEAN` | 框架会话是否已释放，默认 `FALSE` |",
+    "source_id" : "project-doc-2"
+  }, {
+    "title" : "6. graphcheckpoint（研究图保存点）",
+    "id" : "project-doc-2:parent:6",
+    "text" : "## 6. graphcheckpoint（研究图保存点）\r\n\r\n保存研究图的执行位置和状态，供恢复执行使用，由 Spring AI Alibaba 管理。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `checkpoint_id` | `UUID`，主键 | 保存点编号 |\r\n| `parent_checkpoint_id` | `UUID`，可空 | 父保存点编号，当前实现写入为空 |\r\n| `thread_id` | `UUID`，外键 | 对应 `graphthread.thread_id` 的内部会话编号 |\r\n| `node_id` | `VARCHAR(255)` | 保存点记录的节点编号 |\r\n| `next_node_id` | `VARCHAR(255)` | 下一步执行的节点 |\r\n| `state_data` | `JSONB` | 编码后的图状态 |\r\n| `state_content_type` | `VARCHAR(100)` | 状态序列化格式 |\r\n| `saved_at` | `TIMESTAMPTZ` | 保存时间，默认当前时间 |",
+    "source_id" : "project-doc-2"
+  }, {
+    "title" : "上下文策略",
+    "id" : "project-doc-3:parent:0",
+    "text" : "# 上下文策略\r\n\r\n更新至 2026-11-02。当前使用数据库事件存档、一次执行内的历史缓存，以及超预算时的滚动摘要。",
+    "source_id" : "project-doc-3"
+  }, {
+    "title" : "主调用链",
+    "id" : "project-doc-3:parent:1",
+    "text" : "## 主调用链\r\n\r\n```text\r\n保存本轮问题 → 控制器开启 WorkingContext.openRun\r\n             → 首次 prepare 读取摘要与未覆盖历史，计算历史 Token\r\n             → 后续调用复用历史，加入当前节点规则和输入\r\n             → 检查预算，必要时压缩；保存成功后更新内存\r\n完成、停止或异常 → 关闭作用域；恢复执行时重新读数据库\r\n```\r\n\r\nWorkingContext 是项目自定义组件；Prompt 和角色消息由 Spring AI 提供，框架负责序列化并发送模型请求。",
+    "source_id" : "project-doc-3"
+  }, {
+    "title" : "数据分别放在哪里",
+    "id" : "project-doc-3:parent:2",
+    "text" : "## 数据分别放在哪里\r\n\r\n| 数据 | 位置与用途 |\r\n| --- | --- |\r\n| 原始问答、工具、模型调用和摘要 | PostgreSQL 的 `conversation_event`，按事件追加保存 |\r\n| 历史事件、角色消息和历史 Token | JVM 内存，按会话、轮次和当前用户事件编号隔离，只保留一次执行 |\r\n| 本轮问题、计划、证据和节点结果 | Spring AI Alibaba 的图状态；PostgresSaver 保存检查点 |\r\n| DEEP 任务中间结果、验收和已用预算 | `research_task_progress`，供节点内部恢复 |\r\n\r\n**只有入口和最终回答调用 WorkingContext。** 规划、证据判断及任务内部模型调用从本轮图状态或任务结果选取数据，再与各自提示词模板组装输入。它们没有自动附带整段历史。",
+    "source_id" : "project-doc-3"
+  }, {
+    "title" : "发给模型的消息",
+    "id" : "project-doc-3:parent:3",
+    "text" : "## 发给模型的消息\r\n\r\n入口与最终回答保持原始角色，顺序为：system 规则 → 可选历史摘要 → 未压缩历史 → 当前 user 输入。例如：\r\n\r\n```json\r\n{\r\n  \"messages\": [\r\n    {\"role\": \"system\", \"content\": \"当前节点规则和输出格式\"},\r\n    {\"role\": \"user\", \"content\": \"# 历史摘要（背景资料）\\n已有讨论的摘要\"},\r\n    {\"role\": \"user\", \"content\": \"接口是什么？\"},\r\n    {\"role\": \"assistant\", \"content\": \"接口规定类应提供的能力。\"},\r\n    {\"role\": \"user\", \"content\": \"那抽象类呢？\"}\r\n  ]\r\n}\r\n```\r\n\r\n- 入口末尾输入是当前问题；最终回答末尾输入包含问题、路线、本轮证据和任务状态。\r\n- 规划、依赖查询、任务验收和整体证据判断仍将规则与本轮资料合并到 user 消息；提示词文案整理未改变消息角色，也未增加动态日期或时区注入。\r\n- 摘要和历史工具记录放在带背景标记的 user 消息中。工具由 Java 节点执行，历史记录保留事件类型、callId 和载荷。\r\n- 历史只读取当前用户事件之前、摘要尚未覆盖的消息；排除停止轮次及 COMPACTION、LLM_CALL、LLM_RESULT。本轮工具结果从图状态加入当前输入。\r\n- 本轮证据正文按编号去重，任务通过证据编号关联。历史回答和摘要不能代替本轮可引用证据。",
+    "source_id" : "project-doc-3"
+  }, {
+    "title" : "内存复用",
+    "id" : "project-doc-3:parent:4",
+    "text" : "## 内存复用\r\n\r\nJDK 的 ConcurrentHashMap 保存活动轮次，支持图节点跨工作线程使用。同轮首次加载及压缩串行执行；不同轮次使用不同缓存。\r\n\r\n每次 prepare 都加入最新规则和当前输入，只复用稳定的历史及其 Token。完成、停止和异常由 try-with-resources 释放引用；新轮或恢复执行重新读库。独立调用 prepare、未开启作用域时仍每次读库。\r\n\r\n参考：[Agno 可选会话缓存](https://github.com/agno-agi/agno/blob/1a07cbcb4f72523188e2b400d6d375c901623c25/libs/agno/agno/agent/_storage.py#L651) 与 [Pydantic AI 会话持久化](https://github.com/pydantic/pydantic-ai/blob/f55bb8a6fd6cdb34405e5f523d67cf8f366df4aa/docs/persistence.md#storing-a-conversation-yourself)。本项目将缓存生命周期限制为一次执行。",
+    "source_id" : "project-doc-3"
+  }, {
+    "title" : "Token 与压缩",
+    "id" : "project-doc-3:parent:5",
+    "text" : "## Token 与压缩\r\n\r\n当前配置：模型窗口 1,050,000，输入成本上限 272,000，摘要输出预留 20,000，提前压缩缓冲 13,000。\r\n\r\n- 节点提示词触发预算：`min(1050000, 272000) - 20000 - 13000 = 239000`。\r\n- 压缩请求输入预算：`min(1050000, 272000) - 20000 = 252000`。\r\n- Spring AI 的 JTokkitTokenCountEstimator 估算文本及角色名，每条消息另预留 4 Token；供应商返回的实际 Usage 单独记入调用事件。\r\n- 超预算时用“已有摘要 + 较旧历史”生成新摘要，尽量保留最近两轮原文；仍超预算则把保留历史一起压缩。\r\n- 长历史按事件边界分批；单条事件过长时按预算截断并标记事件编号，完整原文继续留在数据库。\r\n- 摘要保留用户目标、最新约束、关键事实及来源、明确待办和必要背景。700 Token 是提示词软目标。\r\n- 预算检查通过且摘要落库成功后，才更新内存摘要与覆盖位置；模型、预算或保存失败保持原历史。\r\n\r\n7 个模型调用点统一使用项目自定义的 ModelInputBudget：入口、历史压缩、计划、依赖查询、任务验收、证据判断和最终回答。每次重试重新计算包含校验反馈的输入；本地超限直接结束，不发送相同请求。历史用量仍复用内存结果，其他节点不自动附带历史。\r\n\r\n证据判断与最终回答使用 EvidenceInput 构建模型副本：按编号去重、移除检索内部字段；正文过长时优先选完整句子，并保留识别到的限制、否定等限定句。限定句和最相关事实无法同时放入预算时，正文不展示，明确标记省略；只有身份信息的来源仍可按原有规则补读。无断句且没有识别到限定词的长文本仍按原文窗口选段。\r\n\r\n任务引用只关联实际展示了正文的编号。最终回答撤下依赖上述未展示正文的结论，并留下无法确认说明；其他可读来源支持的事实仍可回答。必要时减少来源；最终回答优先压缩旧历史，再缩减证据。原始图状态和数据库资料不变，问题与固定规则不截断；仍装不下则明确失败。\r\n\r\n任务验收的可引用编号和可补读 URL，也只允许本批实际展示的来源；可借用其他任务已展示的资料，校验失败的反馈不扩大可选范围。\r\n\r\nToken 是本地估算，选段是启发式，不能保证保留全部关键条件或证明答案正确。供应商真实分词和长材料语义质量仍需验证。",
+    "source_id" : "project-doc-3"
+  }, {
+    "title" : "停止与恢复",
+    "id" : "project-doc-3:parent:6",
+    "text" : "## 停止与恢复\r\n\r\nask/resume 使用会话执行锁，同一会话只能有一个执行。存在可恢复旧轮时先继续或终止它；无保存点、已有更新轮次、已停止轮次不能继续。\r\n\r\nresume 沿用原问题和轮次，加载完整图状态及已保存任务进度，延续原工具预算。已提交的 DIRECT 或最终回答以完整助手事件复用；旧正文、损坏或重复存档返回 UNRECOVERABLE_RESULT。\r\n\r\n压缩不删除原始消息，前端历史读取原始事件。未保存的外部调用仍可能重发；尚无自动后台恢复、可继续的暂停或外部调用恰好一次保证。当前进度与验证边界见 [路线图](改进路线图.md)，历史测试过程见 [变更记录](CHANGELOG.md)。",
+    "source_id" : "project-doc-3"
+  }, {
+    "title" : "当前进度与改进路线",
+    "id" : "project-doc-4:parent:0",
+    "text" : "# 当前进度与改进路线\r\n\r\n更新至 2026-11-02。本文只列当前状态；结构和启动见 [项目总览](方向确认.md)，测试过程见 [变更记录](CHANGELOG.md)。",
+    "source_id" : "project-doc-4"
+  }, {
+    "title" : "已完成",
+    "id" : "project-doc-4:parent:1",
+    "text" : "## 已完成\r\n\r\n| 能力 | 当前实现 |\r\n| --- | --- |\r\n| 基础研究 | DIRECT / SIMPLE / DEEP，支持本地、网页和 BOTH 路线，共 8 个图节点 |\r\n| TypeScript 前端 | 提问、来源、状态、停止、恢复、资料入库、历史会话与消息分页；前端不直接调用模型 |\r\n| 本地资料 | 父子切片、向量与关键词融合、中文分词、重入库清理、单通道故障降级 |\r\n| 网页证据 | 有来源的搜索片段先验收，按需补搜和补读；短标题及长段落尾部裁剪已修复 |\r\n| DEEP 调度 | 依赖任务、任务验收、一次内部重试、一轮固定计划修复；同批网页证据共享，验收选择限于已展示来源 |\r\n| 回答与引用 | 本轮输出字段重置、按编号关联来源、正文去重、保留组合结论的前提引用 |\r\n| 提示词 | 按职责与判断顺序整理，SIMPLE/DEEP 分段；模板变量、JSON 结构和配额保留 |\r\n| 上下文 | 角色消息、分批滚动摘要、原文保留；运行内复用历史及 Token；7 个模型调用点统一检查输入预算，证据按预算选段并保持引用对应 |\r\n| 停止与恢复 | 持久停止标记、会话执行锁、图保存点及任务进度；DIRECT/最终回答完整存档并复用 |\r\n| 数据读写与观测 | 业务 SQL 使用 MyBatis；7 个模型调用点记录耗时、尝试次数及供应商 Token |\r\n\r\n已复现的 Q1～Q5 均已处理：Q1 计划扩大范围、Q2 中文关键词漏查、Q3 网页尾部事实丢失、Q4 最终回答恢复重复写入、Q5 DIRECT 恢复重复写入。相应验证范围见历史记录，不把旧“待修”条目重新作为当前故障。",
+    "source_id" : "project-doc-4"
+  }, {
+    "title" : "已有验证",
+    "id" : "project-doc-4:parent:2",
+    "text" : "## 已有验证\r\n\r\n- 2026-11-02 提示词调整前后的 85 项针对性测试均为 84 通过、1 项历史回放未配置而跳过，零失败/错误；覆盖模板、消息结构、预算、证据可见范围、引用及节选保护。\r\n- 本次真实模型对照未完成：旧提示词部分回放请求失败，新提示词定向复测仍遇 TLS 握手失败，不能据此声称准确率提升；调用稳定性仍待验证。\r\n- 历史验证：2026-10-08 后端全量 390 项，382 通过、8 未启用，含真实 PostgreSQL 条件测试；前端已有 lint、18 项状态测试、生产构建及受控浏览器验证记录，不是本次重跑结果。\r\n- 旧版提示词有 10 个证据判断、4 个最终回答固定资料真实回放的成功记录，仅覆盖独立节点，不能替代当前提示词及完整研究链验证。各项修复过程、失败记录和边界统一见变更记录。",
+    "source_id" : "project-doc-4"
+  }, {
+    "title" : "待验证",
+    "id" : "project-doc-4:parent:3",
+    "text" : "## 待验证\r\n\r\n待验证表示覆盖不足，不等于已确认故障。\r\n\r\n| 编号 | 仍需验证的范围 |\r\n| --- | --- |\r\n| V1 | 更广中文表述、陌生词、真实检索通道故障及大规模查询性能 |\r\n| V2 | 最新代码下前端、HTTP、真实模型、搜索、Embedding 和 PostgreSQL 的完整组合 |\r\n| V3 | 生产窗口规模、多批连续压缩、大量独立事实；摘要、永久事件和进程恢复的组合 |\r\n| V4 | 新版提示词真实模型对照，日期/版本及“最新稳定版”来源选择，分散事实、远处条件和内容引用正确性 |\r\n| V5 | 自然供应商错误、真实在途停止、底层取消以及完整生产恢复组合 |\r\n\r\n已测试场景有边界：700 Token 摘要目标是软约束；网页片段长度受限；关键词诊断与合法引用编号不能证明语义正确。HTTP 200、运行成功也不能代替答案质量检查。",
+    "source_id" : "project-doc-4"
+  }, {
+    "title" : "待实现",
+    "id" : "project-doc-4:parent:4",
+    "text" : "## 待实现\r\n\r\n这些是扩展能力，按实际需要选择，不作为当前流程故障。\r\n\r\n| 编号 | 能力与当前边界 |\r\n| --- | --- |\r\n| P1 | 扩展完整回答和其他节点的质量回归及持续评测；证据节点已有 10 项、最终回答范围保持已有 4 项固定资料真实回放，默认不调用 API |\r\n| P2 | 有预算的动态重规划；当前只修复原任务，不新增任务或改依赖图 |\r\n| P3 | 任务 brief、提取笔记及结论管理；已有原始事件和完整任务结果 |\r\n| P4 | 认证/用户隔离、新请求幂等、整轮 Token 预算、自动后台恢复、可继续的暂停及更完整的取消/一致性保证 |\r\n| P5 | 子 Agent、沙箱、浏览器与 Skills/MCP；当前尚未引入 |\r\n\r\nP4 已实现的部分是会话锁、手动恢复、任务进度、主动终止及回答去重。没有有效保存点不能继续，已停止或被新轮取代的旧轮不能恢复；未保存的外部调用仍可能重发，尚无恰好一次保证。\r\n\r\n固定资料回放：PowerShell 设置 `$env:RESEARCH_QUALITY_VERIFY='true'`，执行 `mvn -o '-Dtest=EvidenceGateQualityLiveTest,FinalAnswerExcerptQualityLiveTest' test`，完成后 `Remove-Item Env:RESEARCH_QUALITY_VERIFY`。使用配置中的聊天模型，报告写入 `target/quality-reports/`；不搜索、不抓页、不读写数据库，接口失败和跳过均不算通过。",
+    "source_id" : "project-doc-4"
+  }, {
+    "title" : "暂缓或排除",
+    "id" : "project-doc-4:parent:5",
+    "text" : "## 暂缓或排除\r\n\r\n| 编号 | 决定 |\r\n| --- | --- |\r\n| D1 | 最终生成后独立逐条语义复核：用户决定暂缓 |\r\n| D2 | 配置凭据安全整理：用户此前决定暂缓，配置仍按本地环境管理 |\r\n| X1 | 费用核算与账单分摊：已排除，保留 Token 和耗时观测 |",
+    "source_id" : "project-doc-4"
+  }, {
+    "title" : "后续处理原则",
+    "id" : "project-doc-4:parent:6",
+    "text" : "## 后续处理原则\r\n\r\n先核对现有代码与最新记录，再区分已确认缺陷、待验证范围和扩展能力。一次处理一个直接相关的事项，记录前后验证及真实依赖边界；尊重暂缓决定，不重复修复已完成项。完成实际修改后更新本清单与 CHANGELOG。",
+    "source_id" : "project-doc-4"
+  } ],
+  "documents" : [ {
+    "id" : "fae4f438-a223-303c-8cdc-1e5f35b61698",
+    "text" : "# 本地 × 网页数据调研 Agent\n\n更新至 2026-11-02。面向本地单用户使用，从本地资料和公开网页获取信息，生成带来源的回答。",
+    "metadata" : {
+      "sourceId" : "project-doc-1",
+      "parentIndex" : 0,
+      "endOffset" : 70,
+      "startOffset" : 0,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "本地 × 网页数据调研 Agent",
+      "parentText" : "# 本地 × 网页数据调研 Agent\n\n更新至 2026-11-02。面向本地单用户使用，从本地资料和公开网页获取信息，生成带来源的回答。",
+      "chunkId" : "project-doc-1:parent:0:child:0",
+      "parentId" : "project-doc-1:parent:0"
+    }
+  }, {
+    "id" : "0273cec3-527c-3767-9210-87dc1c86f3db",
+    "text" : "## 主调用链\n\n```text\n前端提问 → ResearchController 保存问题、开启本轮执行\n         → EntryNode 结合历史分类并生成检索词\n         ├─ DIRECT：保存直接回答 → 结束\n         ├─ SIMPLE：本地/网页检索 → 证据判断 → 最终回答\n         └─ DEEP：规划任务 → 按依赖执行与验收 → 证据判断 → 最终回答\n```\n\n证据不足时，SIMPLE 可以补搜或读页；DEEP 可以对原计划做一轮定向修复。图状态由 Spring AI Alibaba 管理，任务结果和保存点支持手动恢复。",
+    "metadata" : {
+      "sourceId" : "project-doc-1",
+      "parentIndex" : 1,
+      "endOffset" : 366,
+      "startOffset" : 72,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "主调用链",
+      "parentText" : "## 主调用链\n\n```text\n前端提问 → ResearchController 保存问题、开启本轮执行\n         → EntryNode 结合历史分类并生成检索词\n         ├─ DIRECT：保存直接回答 → 结束\n         ├─ SIMPLE：本地/网页检索 → 证据判断 → 最终回答\n         └─ DEEP：规划任务 → 按依赖执行与验收 → 证据判断 → 最终回答\n```\n\n证据不足时，SIMPLE 可以补搜或读页；DEEP 可以对原计划做一轮定向修复。图状态由 Spring AI Alibaba 管理，任务结果和保存点支持手动恢复。",
+      "chunkId" : "project-doc-1:parent:1:child:0",
+      "parentId" : "project-doc-1:parent:1"
+    }
+  }, {
+    "id" : "0884d518-861f-389b-a9e6-76404a5512db",
+    "text" : "## 启动\n\n需要 Java 17、Maven、Node.js 20.9+、带 pgvector 的 PostgreSQL，以及配置好的模型、Embedding 和搜索服务。\n\n1. 配置 `src/main/resources/application.yml` 中的数据库与供应商地址、密钥。\n2. 在项目根目录运行 `mvn spring-boot:run`，后端默认端口 8080。\n3. 另开终端，在 `frontend/` 运行 `npm ci`、`npm run dev`，访问 <http://localhost:3000>。\n\nWindows CMD 跨盘进入目录用 `cd /d 目录`；PowerShell 用 `Set-Location '目录'`。前端代理配置见 [前端说明](frontend/README.md)。",
+    "metadata" : {
+      "sourceId" : "project-doc-1",
+      "parentIndex" : 2,
+      "endOffset" : 739,
+      "startOffset" : 368,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "启动",
+      "parentText" : "## 启动\n\n需要 Java 17、Maven、Node.js 20.9+、带 pgvector 的 PostgreSQL，以及配置好的模型、Embedding 和搜索服务。\n\n1. 配置 `src/main/resources/application.yml` 中的数据库与供应商地址、密钥。\n2. 在项目根目录运行 `mvn spring-boot:run`，后端默认端口 8080。\n3. 另开终端，在 `frontend/` 运行 `npm ci`、`npm run dev`，访问 <http://localhost:3000>。\n\nWindows CMD 跨盘进入目录用 `cd /d 目录`；PowerShell 用 `Set-Location '目录'`。前端代理配置见 [前端说明](frontend/README.md)。",
+      "chunkId" : "project-doc-1:parent:2:child:0",
+      "parentId" : "project-doc-1:parent:2"
+    }
+  }, {
+    "id" : "0b8db240-8f6c-312e-8865-bcb095a3c8e6",
+    "text" : "## 代码从哪里看\n\n阅读顺序：`DataResearchAgentApplication` → `ResearchController` → `WorkflowAgentConfig` → `EntryNode` → `WorkingContext` → 对应研究节点。\n\n| 目录 | 职责 |\n| --- | --- |\n| `controller/` | 提问、状态、停止、恢复、历史与资料接口 |\n| `config/`、`Node/` | 图注册、条件路由和 8 个节点 |\n| `context/` | 会话事件、历史上下文及模型调用记录 |\n| `service/` | 资料入库、检索、网页工具、任务调度和引用检查 |\n| `mapper/` | MyBatis 接口，SQL 位于 resources 下同包同名 XML |\n| `src/main/resources/prompts/` | 各节点的提示词模板 |\n| `frontend/` | assistant-ui、React、Next.js 的 TypeScript 聊天界面 |\n\n依赖：Spring Boot 3.5.10、Spring AI 1.1.2、Spring AI Alibaba Graph 1.1.2.3、MyBatis Starter 3.0.5。",
+    "metadata" : {
+      "sourceId" : "project-doc-1",
+      "parentIndex" : 3,
+      "endOffset" : 1316,
+      "startOffset" : 741,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "代码从哪里看",
+      "parentText" : "## 代码从哪里看\n\n阅读顺序：`DataResearchAgentApplication` → `ResearchController` → `WorkflowAgentConfig` → `EntryNode` → `WorkingContext` → 对应研究节点。\n\n| 目录 | 职责 |\n| --- | --- |\n| `controller/` | 提问、状态、停止、恢复、历史与资料接口 |\n| `config/`、`Node/` | 图注册、条件路由和 8 个节点 |\n| `context/` | 会话事件、历史上下文及模型调用记录 |\n| `service/` | 资料入库、检索、网页工具、任务调度和引用检查 |\n| `mapper/` | MyBatis 接口，SQL 位于 resources 下同包同名 XML |\n| `src/main/resources/prompts/` | 各节点的提示词模板 |\n| `frontend/` | assistant-ui、React、Next.js 的 TypeScript 聊天界面 |\n\n依赖：Spring Boot 3.5.10、Spring AI 1.1.2、Spring AI Alibaba Graph 1.1.2.3、MyBatis Starter 3.0.5。",
+      "chunkId" : "project-doc-1:parent:3:child:0",
+      "parentId" : "project-doc-1:parent:3"
+    }
+  }, {
+    "id" : "484ffcba-db6a-3a6f-945d-aedea123b7d0",
+    "text" : "## 8 个节点\n\n| 节点 | 作用 |\n| --- | --- |\n| EntryNode | 选择 DIRECT / LOCAL_DATA / WEB / BOTH 及 SIMPLE / DEEP，直接回答或生成检索词 |\n| ResearchPlanNode | 将 DEEP 问题拆为 2～4 个检索任务，注明依赖和完成条件 |\n| ResearchTaskSchedulerNode | 按依赖执行、验收和修复任务；复用已保存进度 |\n| LocalRetrievalNode | 向量与关键词混合检索，单通道失败保留另一通道结果 |\n| WebResearchNode | 搜索网页，保存答案、可读片段及候选来源 |\n| WebSourceCheckNode | 按需读取候选页面并更新证据 |\n| EvidenceGateNode | 判断证据是否充分，选择回答、补搜、读页或任务修复 |\n| FinalAnswerNode | 生成结论和引用，校验来源并保存完整结果 |",
+    "metadata" : {
+      "sourceId" : "project-doc-1",
+      "parentIndex" : 4,
+      "endOffset" : 1762,
+      "startOffset" : 1318,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "8 个节点",
+      "parentText" : "## 8 个节点\n\n| 节点 | 作用 |\n| --- | --- |\n| EntryNode | 选择 DIRECT / LOCAL_DATA / WEB / BOTH 及 SIMPLE / DEEP，直接回答或生成检索词 |\n| ResearchPlanNode | 将 DEEP 问题拆为 2～4 个检索任务，注明依赖和完成条件 |\n| ResearchTaskSchedulerNode | 按依赖执行、验收和修复任务；复用已保存进度 |\n| LocalRetrievalNode | 向量与关键词混合检索，单通道失败保留另一通道结果 |\n| WebResearchNode | 搜索网页，保存答案、可读片段及候选来源 |\n| WebSourceCheckNode | 按需读取候选页面并更新证据 |\n| EvidenceGateNode | 判断证据是否充分，选择回答、补搜、读页或任务修复 |\n| FinalAnswerNode | 生成结论和引用，校验来源并保存完整结果 |",
+      "chunkId" : "project-doc-1:parent:4:child:0",
+      "parentId" : "project-doc-1:parent:4"
+    }
+  }, {
+    "id" : "ace5d9a4-142e-3219-8f3c-44f30f5e0c87",
+    "text" : "## 接口\n\n| 接口 | 参数与用途 |\n| --- | --- |\n| `GET /research/ask` | `question`、`threadId`：创建新轮，返回会话和轮次编号 |\n| `GET /research/status` | `threadId`、可选 `turnId`：查看状态、保存点和恢复条件 |\n| `POST /research/resume` | `threadId`、`turnId`：继续原轮 |\n| `POST /research/stop` | `threadId`、`turnId`：终止本轮，等待退出后允许新问题 |\n| `GET /research/threads` | `beforeId`、`limit`：分页列出会话，默认每页 30 个 |\n| `GET /research/messages` | `threadId`、`beforeId`、`limit`：分页读原始消息，默认每页 50 条 |\n| `POST /research/sources` | `sourceId`、`sourceType`，请求体为纯文本：分块、向量化并入库 |\n| `GET /research/sources/search` | `query`、`topK`：直接测试向量检索，默认返回 5 条 |",
+    "metadata" : {
+      "sourceId" : "project-doc-1",
+      "parentIndex" : 5,
+      "endOffset" : 2335,
+      "startOffset" : 1764,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "接口",
+      "parentText" : "## 接口\n\n| 接口 | 参数与用途 |\n| --- | --- |\n| `GET /research/ask` | `question`、`threadId`：创建新轮，返回会话和轮次编号 |\n| `GET /research/status` | `threadId`、可选 `turnId`：查看状态、保存点和恢复条件 |\n| `POST /research/resume` | `threadId`、`turnId`：继续原轮 |\n| `POST /research/stop` | `threadId`、`turnId`：终止本轮，等待退出后允许新问题 |\n| `GET /research/threads` | `beforeId`、`limit`：分页列出会话，默认每页 30 个 |\n| `GET /research/messages` | `threadId`、`beforeId`、`limit`：分页读原始消息，默认每页 50 条 |\n| `POST /research/sources` | `sourceId`、`sourceType`，请求体为纯文本：分块、向量化并入库 |\n| `GET /research/sources/search` | `query`、`topK`：直接测试向量检索，默认返回 5 条 |",
+      "chunkId" : "project-doc-1:parent:5:child:0",
+      "parentId" : "project-doc-1:parent:5"
+    }
+  }, {
+    "id" : "eeeb21e6-e052-352c-896d-fec3bbe9437f",
+    "text" : "## 研究规则\n\n- 本地资料按父章节/子片段入库；向量与关键词结果融合，中文关键词用 Jieba 分词。重入库先写新片段，再清理旧片段。\n- 搜索片段具有来源 URL、编号和可读内容时可作为证据；只有标题/URL 或搜索 API 单独生成的答案不足以支持结论。必要时补读网页，返回最多 3 段、每段 700 字符。\n- SIMPLE 最多两次搜索、两页补读。DEEP 共享工具预算，默认 12 次；任务内部最多重试一次，固定计划最多修复一轮。\n- 计划只拆分需要新资料的任务，计算和汇总留给最终回答。最终结论按证据编号关联本轮来源；关键词重合只作诊断。\n- 提示词先核对事实与适用条件，再判断充分性或冲突，SIMPLE/DEEP 分段说明；不同版本或配置的差异不能直接视为冲突。\n- 停止在节点和任务边界生效，在途外部请求可能先返回。工具失败或降级会保留 PARTIAL 和错误信息。",
+    "metadata" : {
+      "sourceId" : "project-doc-1",
+      "parentIndex" : 6,
+      "endOffset" : 2730,
+      "startOffset" : 2337,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "研究规则",
+      "parentText" : "## 研究规则\n\n- 本地资料按父章节/子片段入库；向量与关键词结果融合，中文关键词用 Jieba 分词。重入库先写新片段，再清理旧片段。\n- 搜索片段具有来源 URL、编号和可读内容时可作为证据；只有标题/URL 或搜索 API 单独生成的答案不足以支持结论。必要时补读网页，返回最多 3 段、每段 700 字符。\n- SIMPLE 最多两次搜索、两页补读。DEEP 共享工具预算，默认 12 次；任务内部最多重试一次，固定计划最多修复一轮。\n- 计划只拆分需要新资料的任务，计算和汇总留给最终回答。最终结论按证据编号关联本轮来源；关键词重合只作诊断。\n- 提示词先核对事实与适用条件，再判断充分性或冲突，SIMPLE/DEEP 分段说明；不同版本或配置的差异不能直接视为冲突。\n- 停止在节点和任务边界生效，在途外部请求可能先返回。工具失败或降级会保留 PARTIAL 和错误信息。",
+      "chunkId" : "project-doc-1:parent:6:child:0",
+      "parentId" : "project-doc-1:parent:6"
+    }
+  }, {
+    "id" : "7d01f053-e4e8-39f9-b8fe-9612bb812473",
+    "text" : "## 进一步阅读\n\n- [上下文策略](context-strategy.md)：历史消息、运行内存、压缩与恢复。\n- [当前进度](改进路线图.md)：已完成、待验证、待实现及暂缓事项。\n- [数据库表说明](数据库表说明.md)：每张表的用途和字段。\n- [变更记录](CHANGELOG.md)：近期改动及完整历史归档。",
+    "metadata" : {
+      "sourceId" : "project-doc-1",
+      "parentIndex" : 7,
+      "endOffset" : 2895,
+      "startOffset" : 2732,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "进一步阅读",
+      "parentText" : "## 进一步阅读\n\n- [上下文策略](context-strategy.md)：历史消息、运行内存、压缩与恢复。\n- [当前进度](改进路线图.md)：已完成、待验证、待实现及暂缓事项。\n- [数据库表说明](数据库表说明.md)：每张表的用途和字段。\n- [变更记录](CHANGELOG.md)：近期改动及完整历史归档。",
+      "chunkId" : "project-doc-1:parent:7:child:0",
+      "parentId" : "project-doc-1:parent:7"
+    }
+  }, {
+    "id" : "520f34d5-d237-324d-a366-4d1698c6e9f7",
+    "text" : "# 数据库表说明\r\n\r\n按当前项目代码整理，以下说明每张表的用途和字段含义。",
+    "metadata" : {
+      "sourceId" : "project-doc-2",
+      "parentIndex" : 0,
+      "endOffset" : 38,
+      "startOffset" : 0,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "数据库表说明",
+      "parentText" : "# 数据库表说明\r\n\r\n按当前项目代码整理，以下说明每张表的用途和字段含义。",
+      "chunkId" : "project-doc-2:parent:0:child:0",
+      "parentId" : "project-doc-2:parent:0"
+    }
+  }, {
+    "id" : "914d8878-c576-3e8e-afa9-727e6fab65dd",
+    "text" : "## 1. conversation_event（会话事件）\r\n\r\n保存对话消息、工具与模型调用记录、压缩摘要。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `id` | `BIGINT`，自增主键 | 事件编号 |\r\n| `thread_id` | `TEXT` | 业务会话编号 |\r\n| `turn_id` | `TEXT` | 一轮问题编号 |\r\n| `event_type` | `TEXT` | 事件类型，例如用户消息、助手消息 |\r\n| `call_id` | `TEXT`，可空 | 关联一次调用及其结果 |\r\n| `payload` | `JSONB` | 事件的具体内容 |\r\n| `created_at` | `TIMESTAMPTZ` | 创建时间，默认当前时间 |",
+    "metadata" : {
+      "sourceId" : "project-doc-2",
+      "parentIndex" : 1,
+      "endOffset" : 409,
+      "startOffset" : 42,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "1. conversation_event（会话事件）",
+      "parentText" : "## 1. conversation_event（会话事件）\r\n\r\n保存对话消息、工具与模型调用记录、压缩摘要。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `id` | `BIGINT`，自增主键 | 事件编号 |\r\n| `thread_id` | `TEXT` | 业务会话编号 |\r\n| `turn_id` | `TEXT` | 一轮问题编号 |\r\n| `event_type` | `TEXT` | 事件类型，例如用户消息、助手消息 |\r\n| `call_id` | `TEXT`，可空 | 关联一次调用及其结果 |\r\n| `payload` | `JSONB` | 事件的具体内容 |\r\n| `created_at` | `TIMESTAMPTZ` | 创建时间，默认当前时间 |",
+      "chunkId" : "project-doc-2:parent:1:child:0",
+      "parentId" : "project-doc-2:parent:1"
+    }
+  }, {
+    "id" : "4ed134d8-9078-3a8c-a50d-4b10ac99fb86",
+    "text" : "## 2. research_task_progress（研究任务进度）\r\n\r\n保存深度研究任务的执行进度，供中断恢复使用。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `thread_id` | `TEXT` | 业务会话编号 |\r\n| `turn_id` | `TEXT` | 一轮问题编号 |\r\n| `phase` | `TEXT` | `INITIAL` 表示初次执行，`REPAIR` 表示修复 |\r\n| `payload` | `JSONB` | 任务计划、已有结果与执行进度 |\r\n| `updated_at` | `TIMESTAMPTZ` | 最近更新时间 |\r\n\r\n联合主键：`thread_id`、`turn_id`、`phase`。",
+    "metadata" : {
+      "sourceId" : "project-doc-2",
+      "parentIndex" : 2,
+      "endOffset" : 763,
+      "startOffset" : 413,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "2. research_task_progress（研究任务进度）",
+      "parentText" : "## 2. research_task_progress（研究任务进度）\r\n\r\n保存深度研究任务的执行进度，供中断恢复使用。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `thread_id` | `TEXT` | 业务会话编号 |\r\n| `turn_id` | `TEXT` | 一轮问题编号 |\r\n| `phase` | `TEXT` | `INITIAL` 表示初次执行，`REPAIR` 表示修复 |\r\n| `payload` | `JSONB` | 任务计划、已有结果与执行进度 |\r\n| `updated_at` | `TIMESTAMPTZ` | 最近更新时间 |\r\n\r\n联合主键：`thread_id`、`turn_id`、`phase`。",
+      "chunkId" : "project-doc-2:parent:2:child:0",
+      "parentId" : "project-doc-2:parent:2"
+    }
+  }, {
+    "id" : "5e0a76e9-98ab-3a3f-9d43-e71d7c698e32",
+    "text" : "## 3. research_turn_stop（轮次停止请求）\r\n\r\n保存指定轮次的停止请求，存在记录即表示已请求停止。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `thread_id` | `TEXT` | 业务会话编号 |\r\n| `turn_id` | `TEXT` | 要停止的轮次编号 |\r\n| `requested_at` | `TIMESTAMPTZ` | 请求停止的时间 |\r\n\r\n联合主键：`thread_id`、`turn_id`。",
+    "metadata" : {
+      "sourceId" : "project-doc-2",
+      "parentIndex" : 3,
+      "endOffset" : 1016,
+      "startOffset" : 767,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "3. research_turn_stop（轮次停止请求）",
+      "parentText" : "## 3. research_turn_stop（轮次停止请求）\r\n\r\n保存指定轮次的停止请求，存在记录即表示已请求停止。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `thread_id` | `TEXT` | 业务会话编号 |\r\n| `turn_id` | `TEXT` | 要停止的轮次编号 |\r\n| `requested_at` | `TIMESTAMPTZ` | 请求停止的时间 |\r\n\r\n联合主键：`thread_id`、`turn_id`。",
+      "chunkId" : "project-doc-2:parent:3:child:0",
+      "parentId" : "project-doc-2:parent:3"
+    }
+  }, {
+    "id" : "6d4f3598-250b-38c5-87f9-b29cb0a5be6c",
+    "text" : "## 4. vector_store（资料向量）\r\n\r\n保存上传资料的文本片段、来源信息和语义向量，由 Spring AI 管理。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `id` | `UUID`，主键 | 资料片段的存储编号 |\r\n| `content` | `TEXT` | 片段正文 |\r\n| `metadata` | `JSON` | 来源、父章节、原文位置等信息 |\r\n| `embedding` | `vector(n)` | 片段的语义向量，`n` 表示维度 |",
+    "metadata" : {
+      "sourceId" : "project-doc-2",
+      "parentIndex" : 4,
+      "endOffset" : 1283,
+      "startOffset" : 1020,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "4. vector_store（资料向量）",
+      "parentText" : "## 4. vector_store（资料向量）\r\n\r\n保存上传资料的文本片段、来源信息和语义向量，由 Spring AI 管理。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `id` | `UUID`，主键 | 资料片段的存储编号 |\r\n| `content` | `TEXT` | 片段正文 |\r\n| `metadata` | `JSON` | 来源、父章节、原文位置等信息 |\r\n| `embedding` | `vector(n)` | 片段的语义向量，`n` 表示维度 |",
+      "chunkId" : "project-doc-2:parent:4:child:0",
+      "parentId" : "project-doc-2:parent:4"
+    }
+  }, {
+    "id" : "c4c802f7-a825-36b1-8cd0-fe6d9bb0a69f",
+    "text" : "## 5. graphthread（研究图会话）\r\n\r\n保存研究图的会话登记，由 Spring AI Alibaba 管理。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `thread_id` | `UUID`，主键 | 框架生成的内部会话编号 |\r\n| `thread_name` | `VARCHAR(255)` | 项目传入的业务会话编号 |\r\n| `is_released` | `BOOLEAN` | 框架会话是否已释放，默认 `FALSE` |",
+    "metadata" : {
+      "sourceId" : "project-doc-2",
+      "parentIndex" : 5,
+      "endOffset" : 1537,
+      "startOffset" : 1287,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "5. graphthread（研究图会话）",
+      "parentText" : "## 5. graphthread（研究图会话）\r\n\r\n保存研究图的会话登记，由 Spring AI Alibaba 管理。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `thread_id` | `UUID`，主键 | 框架生成的内部会话编号 |\r\n| `thread_name` | `VARCHAR(255)` | 项目传入的业务会话编号 |\r\n| `is_released` | `BOOLEAN` | 框架会话是否已释放，默认 `FALSE` |",
+      "chunkId" : "project-doc-2:parent:5:child:0",
+      "parentId" : "project-doc-2:parent:5"
+    }
+  }, {
+    "id" : "6913272c-5fb9-3107-b794-47cf0db02768",
+    "text" : "## 6. graphcheckpoint（研究图保存点）\r\n\r\n保存研究图的执行位置和状态，供恢复执行使用，由 Spring AI Alibaba 管理。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `checkpoint_id` | `UUID`，主键 | 保存点编号 |\r\n| `parent_checkpoint_id` | `UUID`，可空 | 父保存点编号，当前实现写入为空 |\r\n| `thread_id` | `UUID`，外键 | 对应 `graphthread.thread_id` 的内部会话编号 |\r\n| `node_id` | `VARCHAR(255)` | 保存点记录的节点编号 |\r\n| `next_node_id` | `VARCHAR(255)` | 下一步执行的节点 |\r\n| `state_data` | `JSONB` | 编码后的图状态 |\r\n| `state_content_type` | `VARCHAR(100)` | 状态序列化格式 |\r\n| `saved_at` | `TIMESTAMPTZ` | 保存时间，默认当前时间 |",
+    "metadata" : {
+      "sourceId" : "project-doc-2",
+      "parentIndex" : 6,
+      "endOffset" : 2055,
+      "startOffset" : 1541,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "6. graphcheckpoint（研究图保存点）",
+      "parentText" : "## 6. graphcheckpoint（研究图保存点）\r\n\r\n保存研究图的执行位置和状态，供恢复执行使用，由 Spring AI Alibaba 管理。\r\n\r\n| 字段 | 类型 | 含义 |\r\n| --- | --- | --- |\r\n| `checkpoint_id` | `UUID`，主键 | 保存点编号 |\r\n| `parent_checkpoint_id` | `UUID`，可空 | 父保存点编号，当前实现写入为空 |\r\n| `thread_id` | `UUID`，外键 | 对应 `graphthread.thread_id` 的内部会话编号 |\r\n| `node_id` | `VARCHAR(255)` | 保存点记录的节点编号 |\r\n| `next_node_id` | `VARCHAR(255)` | 下一步执行的节点 |\r\n| `state_data` | `JSONB` | 编码后的图状态 |\r\n| `state_content_type` | `VARCHAR(100)` | 状态序列化格式 |\r\n| `saved_at` | `TIMESTAMPTZ` | 保存时间，默认当前时间 |",
+      "chunkId" : "project-doc-2:parent:6:child:0",
+      "parentId" : "project-doc-2:parent:6"
+    }
+  }, {
+    "id" : "9d658af8-a598-37b4-8abf-b341fce42cb7",
+    "text" : "# 上下文策略\r\n\r\n更新至 2026-11-02。当前使用数据库事件存档、一次执行内的历史缓存，以及超预算时的滚动摘要。",
+    "metadata" : {
+      "sourceId" : "project-doc-3",
+      "parentIndex" : 0,
+      "endOffset" : 61,
+      "startOffset" : 0,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "上下文策略",
+      "parentText" : "# 上下文策略\r\n\r\n更新至 2026-11-02。当前使用数据库事件存档、一次执行内的历史缓存，以及超预算时的滚动摘要。",
+      "chunkId" : "project-doc-3:parent:0:child:0",
+      "parentId" : "project-doc-3:parent:0"
+    }
+  }, {
+    "id" : "1746b7c7-12b3-3dae-a1b9-c082a9173a5f",
+    "text" : "## 主调用链\r\n\r\n```text\r\n保存本轮问题 → 控制器开启 WorkingContext.openRun\r\n             → 首次 prepare 读取摘要与未覆盖历史，计算历史 Token\r\n             → 后续调用复用历史，加入当前节点规则和输入\r\n             → 检查预算，必要时压缩；保存成功后更新内存\r\n完成、停止或异常 → 关闭作用域；恢复执行时重新读数据库\r\n```\r\n\r\nWorkingContext 是项目自定义组件；Prompt 和角色消息由 Spring AI 提供，框架负责序列化并发送模型请求。",
+    "metadata" : {
+      "sourceId" : "project-doc-3",
+      "parentIndex" : 1,
+      "endOffset" : 350,
+      "startOffset" : 65,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "主调用链",
+      "parentText" : "## 主调用链\r\n\r\n```text\r\n保存本轮问题 → 控制器开启 WorkingContext.openRun\r\n             → 首次 prepare 读取摘要与未覆盖历史，计算历史 Token\r\n             → 后续调用复用历史，加入当前节点规则和输入\r\n             → 检查预算，必要时压缩；保存成功后更新内存\r\n完成、停止或异常 → 关闭作用域；恢复执行时重新读数据库\r\n```\r\n\r\nWorkingContext 是项目自定义组件；Prompt 和角色消息由 Spring AI 提供，框架负责序列化并发送模型请求。",
+      "chunkId" : "project-doc-3:parent:1:child:0",
+      "parentId" : "project-doc-3:parent:1"
+    }
+  }, {
+    "id" : "95d8676b-c1d2-39f8-a41c-7576ebae3fce",
+    "text" : "## 数据分别放在哪里\r\n\r\n| 数据 | 位置与用途 |\r\n| --- | --- |\r\n| 原始问答、工具、模型调用和摘要 | PostgreSQL 的 `conversation_event`，按事件追加保存 |\r\n| 历史事件、角色消息和历史 Token | JVM 内存，按会话、轮次和当前用户事件编号隔离，只保留一次执行 |\r\n| 本轮问题、计划、证据和节点结果 | Spring AI Alibaba 的图状态；PostgresSaver 保存检查点 |\r\n| DEEP 任务中间结果、验收和已用预算 | `research_task_progress`，供节点内部恢复 |\r\n\r\n**只有入口和最终回答调用 WorkingContext。** 规划、证据判断及任务内部模型调用从本轮图状态或任务结果选取数据，再与各自提示词模板组装输入。它们没有自动附带整段历史。",
+    "metadata" : {
+      "sourceId" : "project-doc-3",
+      "parentIndex" : 2,
+      "endOffset" : 743,
+      "startOffset" : 354,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "数据分别放在哪里",
+      "parentText" : "## 数据分别放在哪里\r\n\r\n| 数据 | 位置与用途 |\r\n| --- | --- |\r\n| 原始问答、工具、模型调用和摘要 | PostgreSQL 的 `conversation_event`，按事件追加保存 |\r\n| 历史事件、角色消息和历史 Token | JVM 内存，按会话、轮次和当前用户事件编号隔离，只保留一次执行 |\r\n| 本轮问题、计划、证据和节点结果 | Spring AI Alibaba 的图状态；PostgresSaver 保存检查点 |\r\n| DEEP 任务中间结果、验收和已用预算 | `research_task_progress`，供节点内部恢复 |\r\n\r\n**只有入口和最终回答调用 WorkingContext。** 规划、证据判断及任务内部模型调用从本轮图状态或任务结果选取数据，再与各自提示词模板组装输入。它们没有自动附带整段历史。",
+      "chunkId" : "project-doc-3:parent:2:child:0",
+      "parentId" : "project-doc-3:parent:2"
+    }
+  }, {
+    "id" : "c13dd18b-7514-36b8-8fc7-0936444c4e78",
+    "text" : "## 发给模型的消息\r\n\r\n入口与最终回答保持原始角色，顺序为：system 规则 → 可选历史摘要 → 未压缩历史 → 当前 user 输入。例如：\r\n\r\n```json\r\n{\r\n  \"messages\": [\r\n    {\"role\": \"system\", \"content\": \"当前节点规则和输出格式\"},\r\n    {\"role\": \"user\", \"content\": \"# 历史摘要（背景资料）\\n已有讨论的摘要\"},\r\n    {\"role\": \"user\", \"content\": \"接口是什么？\"},\r\n    {\"role\": \"assistant\", \"content\": \"接口规定类应提供的能力。\"},\r\n    {\"role\": \"user\", \"content\": \"那抽象类呢？\"}\r\n  ]\r\n}\r\n```\r\n\r\n- 入口末尾输入是当前问题；最终回答末尾输入包含问题、路线、本轮证据和任务状态。\r\n- 规划、依赖查询、任务验收和整体证据判断仍将规则与本轮资料合并到 user 消息；提示词文案整理未改变消息角色，也未增加动态日期或时区注入。\r\n- 摘要和历史工具记录放在带背景标记的 user 消息中。工具由 Java 节点执行，历史记录保留事件类型、callId 和载荷。\r\n- 历史只读取当前用户事件之前、摘要尚未覆盖的消息；排除停止轮次及 COMPACTION、LLM_CALL、LLM_RESULT。本轮工具结果从图状态加入当前输入。\r\n- 本轮证据正文按编号去重，任务通过证据编号关联。历史回答和摘要不能代替本轮可引用证据。",
+    "metadata" : {
+      "sourceId" : "project-doc-3",
+      "parentIndex" : 3,
+      "endOffset" : 1432,
+      "startOffset" : 747,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "发给模型的消息",
+      "parentText" : "## 发给模型的消息\r\n\r\n入口与最终回答保持原始角色，顺序为：system 规则 → 可选历史摘要 → 未压缩历史 → 当前 user 输入。例如：\r\n\r\n```json\r\n{\r\n  \"messages\": [\r\n    {\"role\": \"system\", \"content\": \"当前节点规则和输出格式\"},\r\n    {\"role\": \"user\", \"content\": \"# 历史摘要（背景资料）\\n已有讨论的摘要\"},\r\n    {\"role\": \"user\", \"content\": \"接口是什么？\"},\r\n    {\"role\": \"assistant\", \"content\": \"接口规定类应提供的能力。\"},\r\n    {\"role\": \"user\", \"content\": \"那抽象类呢？\"}\r\n  ]\r\n}\r\n```\r\n\r\n- 入口末尾输入是当前问题；最终回答末尾输入包含问题、路线、本轮证据和任务状态。\r\n- 规划、依赖查询、任务验收和整体证据判断仍将规则与本轮资料合并到 user 消息；提示词文案整理未改变消息角色，也未增加动态日期或时区注入。\r\n- 摘要和历史工具记录放在带背景标记的 user 消息中。工具由 Java 节点执行，历史记录保留事件类型、callId 和载荷。\r\n- 历史只读取当前用户事件之前、摘要尚未覆盖的消息；排除停止轮次及 COMPACTION、LLM_CALL、LLM_RESULT。本轮工具结果从图状态加入当前输入。\r\n- 本轮证据正文按编号去重，任务通过证据编号关联。历史回答和摘要不能代替本轮可引用证据。",
+      "chunkId" : "project-doc-3:parent:3:child:0",
+      "parentId" : "project-doc-3:parent:3"
+    }
+  }, {
+    "id" : "1524e03d-8418-3ff2-8cc0-cfbd6292ff4b",
+    "text" : "## 内存复用\r\n\r\nJDK 的 ConcurrentHashMap 保存活动轮次，支持图节点跨工作线程使用。同轮首次加载及压缩串行执行；不同轮次使用不同缓存。\r\n\r\n每次 prepare 都加入最新规则和当前输入，只复用稳定的历史及其 Token。完成、停止和异常由 try-with-resources 释放引用；新轮或恢复执行重新读库。独立调用 prepare、未开启作用域时仍每次读库。\r\n\r\n参考：[Agno 可选会话缓存](https://github.com/agno-agi/agno/blob/1a07cbcb4f72523188e2b400d6d375c901623c25/libs/agno/agno/agent/_storage.py#L651) 与 [Pydantic AI 会话持久化](https://github.com/pydantic/pydantic-ai/blob/f55bb8a6fd6cdb34405e5f523d67cf8f366df4aa/docs/persistence.md#storing-a-conversation-yourself)。本项目将缓存生命周期限制为一次执行。",
+    "metadata" : {
+      "sourceId" : "project-doc-3",
+      "parentIndex" : 4,
+      "endOffset" : 1951,
+      "startOffset" : 1436,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "内存复用",
+      "parentText" : "## 内存复用\r\n\r\nJDK 的 ConcurrentHashMap 保存活动轮次，支持图节点跨工作线程使用。同轮首次加载及压缩串行执行；不同轮次使用不同缓存。\r\n\r\n每次 prepare 都加入最新规则和当前输入，只复用稳定的历史及其 Token。完成、停止和异常由 try-with-resources 释放引用；新轮或恢复执行重新读库。独立调用 prepare、未开启作用域时仍每次读库。\r\n\r\n参考：[Agno 可选会话缓存](https://github.com/agno-agi/agno/blob/1a07cbcb4f72523188e2b400d6d375c901623c25/libs/agno/agno/agent/_storage.py#L651) 与 [Pydantic AI 会话持久化](https://github.com/pydantic/pydantic-ai/blob/f55bb8a6fd6cdb34405e5f523d67cf8f366df4aa/docs/persistence.md#storing-a-conversation-yourself)。本项目将缓存生命周期限制为一次执行。",
+      "chunkId" : "project-doc-3:parent:4:child:0",
+      "parentId" : "project-doc-3:parent:4"
+    }
+  }, {
+    "id" : "9a55fb1a-3f93-396e-ba30-7966a63c8cf3",
+    "text" : "## Token 与压缩\r\n\r\n当前配置：模型窗口 1,050,000，输入成本上限 272,000，摘要输出预留 20,000，提前压缩缓冲 13,000。\r\n\r\n- 节点提示词触发预算：`min(1050000, 272000) - 20000 - 13000 = 239000`。\r\n- 压缩请求输入预算：`min(1050000, 272000) - 20000 = 252000`。\r\n- Spring AI 的 JTokkitTokenCountEstimator 估算文本及角色名，每条消息另预留 4 Token；供应商返回的实际 Usage 单独记入调用事件。\r\n- 超预算时用“已有摘要 + 较旧历史”生成新摘要，尽量保留最近两轮原文；仍超预算则把保留历史一起压缩。\r\n- 长历史按事件边界分批；单条事件过长时按预算截断并标记事件编号，完整原文继续留在数据库。\r\n- 摘要保留用户目标、最新约束、关键事实及来源、明确待办和必要背景。700 Token 是提示词软目标。\r\n- 预算检查通过且摘要落库成功后，才更新内存摘要与覆盖位置；模型、预算或保存失败保持原历史。\r\n\r\n7 个模型调用点统一使用项目自定义的 ModelInputBudget：入口、历史压缩、计划、依赖查询、任务验收、证据判断和最终回答。每次重试重新计算包含校验反馈的输入；本地超限直接结束，不发送相同请求。历史用量仍复用内存结果，其他节点不自动附带历史。\r\n\r\n证据判断与最终回答使用 EvidenceInput 构建模型副本：按编号去重、移除检索内部字段；正文过长时优先选完整句子，并保留识别到的限制、否定等限定句。限定句和最相关事实无法同时放入预算时，正文不展示，明确标记省略；只有身份信息的来源仍可按原有规则补读。无断句且没有识别到限定词的长文本仍按原文窗口选段。\r\n\r\n任务引用只关联实际展示了正文的编号。最终回答撤下依赖上述未展示正文的结论，并留下无法确认说明；其他可读来源支持的事实仍可回答。必要时减少来源；最终回答优先压缩旧历史，再缩减证据。原始图状态和数据库资料不变，问题与固定规则不截断；仍装不下则明确失败。\r\n\r\n任务验收的可引用编号和可补读 URL，也只允许本批实际展示的来源；可借用其他任务已展示的资料，校验失败的反馈不扩大可选范围。\r\n\r\nToken 是本地估算，选段是启发式，不能保证保留全部关键条件或证明答案正确。供应商真实分词和长材料语义质量仍需验证。",
+    "metadata" : {
+      "sourceId" : "project-doc-3",
+      "parentIndex" : 5,
+      "endOffset" : 2991,
+      "startOffset" : 1955,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "Token 与压缩",
+      "parentText" : "## Token 与压缩\r\n\r\n当前配置：模型窗口 1,050,000，输入成本上限 272,000，摘要输出预留 20,000，提前压缩缓冲 13,000。\r\n\r\n- 节点提示词触发预算：`min(1050000, 272000) - 20000 - 13000 = 239000`。\r\n- 压缩请求输入预算：`min(1050000, 272000) - 20000 = 252000`。\r\n- Spring AI 的 JTokkitTokenCountEstimator 估算文本及角色名，每条消息另预留 4 Token；供应商返回的实际 Usage 单独记入调用事件。\r\n- 超预算时用“已有摘要 + 较旧历史”生成新摘要，尽量保留最近两轮原文；仍超预算则把保留历史一起压缩。\r\n- 长历史按事件边界分批；单条事件过长时按预算截断并标记事件编号，完整原文继续留在数据库。\r\n- 摘要保留用户目标、最新约束、关键事实及来源、明确待办和必要背景。700 Token 是提示词软目标。\r\n- 预算检查通过且摘要落库成功后，才更新内存摘要与覆盖位置；模型、预算或保存失败保持原历史。\r\n\r\n7 个模型调用点统一使用项目自定义的 ModelInputBudget：入口、历史压缩、计划、依赖查询、任务验收、证据判断和最终回答。每次重试重新计算包含校验反馈的输入；本地超限直接结束，不发送相同请求。历史用量仍复用内存结果，其他节点不自动附带历史。\r\n\r\n证据判断与最终回答使用 EvidenceInput 构建模型副本：按编号去重、移除检索内部字段；正文过长时优先选完整句子，并保留识别到的限制、否定等限定句。限定句和最相关事实无法同时放入预算时，正文不展示，明确标记省略；只有身份信息的来源仍可按原有规则补读。无断句且没有识别到限定词的长文本仍按原文窗口选段。\r\n\r\n任务引用只关联实际展示了正文的编号。最终回答撤下依赖上述未展示正文的结论，并留下无法确认说明；其他可读来源支持的事实仍可回答。必要时减少来源；最终回答优先压缩旧历史，再缩减证据。原始图状态和数据库资料不变，问题与固定规则不截断；仍装不下则明确失败。\r\n\r\n任务验收的可引用编号和可补读 URL，也只允许本批实际展示的来源；可借用其他任务已展示的资料，校验失败的反馈不扩大可选范围。\r\n\r\nToken 是本地估算，选段是启发式，不能保证保留全部关键条件或证明答案正确。供应商真实分词和长材料语义质量仍需验证。",
+      "chunkId" : "project-doc-3:parent:5:child:0",
+      "parentId" : "project-doc-3:parent:5"
+    }
+  }, {
+    "id" : "cdf2d3b6-974e-3211-8a3a-7d447e96779c",
+    "text" : "## 停止与恢复\r\n\r\nask/resume 使用会话执行锁，同一会话只能有一个执行。存在可恢复旧轮时先继续或终止它；无保存点、已有更新轮次、已停止轮次不能继续。\r\n\r\nresume 沿用原问题和轮次，加载完整图状态及已保存任务进度，延续原工具预算。已提交的 DIRECT 或最终回答以完整助手事件复用；旧正文、损坏或重复存档返回 UNRECOVERABLE_RESULT。\r\n\r\n压缩不删除原始消息，前端历史读取原始事件。未保存的外部调用仍可能重发；尚无自动后台恢复、可继续的暂停或外部调用恰好一次保证。当前进度与验证边界见 [路线图](改进路线图.md)，历史测试过程见 [变更记录](CHANGELOG.md)。",
+    "metadata" : {
+      "sourceId" : "project-doc-3",
+      "parentIndex" : 6,
+      "endOffset" : 3304,
+      "startOffset" : 2995,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "停止与恢复",
+      "parentText" : "## 停止与恢复\r\n\r\nask/resume 使用会话执行锁，同一会话只能有一个执行。存在可恢复旧轮时先继续或终止它；无保存点、已有更新轮次、已停止轮次不能继续。\r\n\r\nresume 沿用原问题和轮次，加载完整图状态及已保存任务进度，延续原工具预算。已提交的 DIRECT 或最终回答以完整助手事件复用；旧正文、损坏或重复存档返回 UNRECOVERABLE_RESULT。\r\n\r\n压缩不删除原始消息，前端历史读取原始事件。未保存的外部调用仍可能重发；尚无自动后台恢复、可继续的暂停或外部调用恰好一次保证。当前进度与验证边界见 [路线图](改进路线图.md)，历史测试过程见 [变更记录](CHANGELOG.md)。",
+      "chunkId" : "project-doc-3:parent:6:child:0",
+      "parentId" : "project-doc-3:parent:6"
+    }
+  }, {
+    "id" : "850ce171-0962-31f8-852d-1be5d58140ae",
+    "text" : "# 当前进度与改进路线\r\n\r\n更新至 2026-11-02。本文只列当前状态；结构和启动见 [项目总览](方向确认.md)，测试过程见 [变更记录](CHANGELOG.md)。",
+    "metadata" : {
+      "sourceId" : "project-doc-4",
+      "parentIndex" : 0,
+      "endOffset" : 89,
+      "startOffset" : 0,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "当前进度与改进路线",
+      "parentText" : "# 当前进度与改进路线\r\n\r\n更新至 2026-11-02。本文只列当前状态；结构和启动见 [项目总览](方向确认.md)，测试过程见 [变更记录](CHANGELOG.md)。",
+      "chunkId" : "project-doc-4:parent:0:child:0",
+      "parentId" : "project-doc-4:parent:0"
+    }
+  }, {
+    "id" : "379ca6eb-58a9-3739-9748-61329e3059f6",
+    "text" : "## 已完成\r\n\r\n| 能力 | 当前实现 |\r\n| --- | --- |\r\n| 基础研究 | DIRECT / SIMPLE / DEEP，支持本地、网页和 BOTH 路线，共 8 个图节点 |\r\n| TypeScript 前端 | 提问、来源、状态、停止、恢复、资料入库、历史会话与消息分页；前端不直接调用模型 |\r\n| 本地资料 | 父子切片、向量与关键词融合、中文分词、重入库清理、单通道故障降级 |\r\n| 网页证据 | 有来源的搜索片段先验收，按需补搜和补读；短标题及长段落尾部裁剪已修复 |\r\n| DEEP 调度 | 依赖任务、任务验收、一次内部重试、一轮固定计划修复；同批网页证据共享，验收选择限于已展示来源 |\r\n| 回答与引用 | 本轮输出字段重置、按编号关联来源、正文去重、保留组合结论的前提引用 |\r\n| 提示词 | 按职责与判断顺序整理，SIMPLE/DEEP 分段；模板变量、JSON 结构和配额保留 |\r\n| 上下文 | 角色消息、分批滚动摘要、原文保留；运行内复用历史及 Token；7 个模型调用点统一检查输入预算，证据按预算选段并保持引用对应 |\r\n| 停止与恢复 | 持久停止标记、会话执行锁、图保存点及任务进度；DIRECT/最终回答完整存档并复用 |\r\n| 数据读写与观测 | 业务 SQL 使用 MyBatis；7 个模型调用点记录耗时、尝试次数及供应商 Token |\r\n\r\n已复现的 Q1～Q5 均已处理：Q1 计划扩大范围、Q2 中文关键词漏查、Q3 网页尾部事实丢失、Q4 最终回答恢复重复写入、Q5 DIRECT 恢复重复写入。相应验证范围见历史记录，不把旧“待修”条目重新作为当前故障。",
+    "metadata" : {
+      "sourceId" : "project-doc-4",
+      "parentIndex" : 1,
+      "endOffset" : 814,
+      "startOffset" : 93,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "已完成",
+      "parentText" : "## 已完成\r\n\r\n| 能力 | 当前实现 |\r\n| --- | --- |\r\n| 基础研究 | DIRECT / SIMPLE / DEEP，支持本地、网页和 BOTH 路线，共 8 个图节点 |\r\n| TypeScript 前端 | 提问、来源、状态、停止、恢复、资料入库、历史会话与消息分页；前端不直接调用模型 |\r\n| 本地资料 | 父子切片、向量与关键词融合、中文分词、重入库清理、单通道故障降级 |\r\n| 网页证据 | 有来源的搜索片段先验收，按需补搜和补读；短标题及长段落尾部裁剪已修复 |\r\n| DEEP 调度 | 依赖任务、任务验收、一次内部重试、一轮固定计划修复；同批网页证据共享，验收选择限于已展示来源 |\r\n| 回答与引用 | 本轮输出字段重置、按编号关联来源、正文去重、保留组合结论的前提引用 |\r\n| 提示词 | 按职责与判断顺序整理，SIMPLE/DEEP 分段；模板变量、JSON 结构和配额保留 |\r\n| 上下文 | 角色消息、分批滚动摘要、原文保留；运行内复用历史及 Token；7 个模型调用点统一检查输入预算，证据按预算选段并保持引用对应 |\r\n| 停止与恢复 | 持久停止标记、会话执行锁、图保存点及任务进度；DIRECT/最终回答完整存档并复用 |\r\n| 数据读写与观测 | 业务 SQL 使用 MyBatis；7 个模型调用点记录耗时、尝试次数及供应商 Token |\r\n\r\n已复现的 Q1～Q5 均已处理：Q1 计划扩大范围、Q2 中文关键词漏查、Q3 网页尾部事实丢失、Q4 最终回答恢复重复写入、Q5 DIRECT 恢复重复写入。相应验证范围见历史记录，不把旧“待修”条目重新作为当前故障。",
+      "chunkId" : "project-doc-4:parent:1:child:0",
+      "parentId" : "project-doc-4:parent:1"
+    }
+  }, {
+    "id" : "d9347918-7ee4-323a-92fe-d07eb7c8dd3f",
+    "text" : "## 已有验证\r\n\r\n- 2026-11-02 提示词调整前后的 85 项针对性测试均为 84 通过、1 项历史回放未配置而跳过，零失败/错误；覆盖模板、消息结构、预算、证据可见范围、引用及节选保护。\r\n- 本次真实模型对照未完成：旧提示词部分回放请求失败，新提示词定向复测仍遇 TLS 握手失败，不能据此声称准确率提升；调用稳定性仍待验证。\r\n- 历史验证：2026-10-08 后端全量 390 项，382 通过、8 未启用，含真实 PostgreSQL 条件测试；前端已有 lint、18 项状态测试、生产构建及受控浏览器验证记录，不是本次重跑结果。\r\n- 旧版提示词有 10 个证据判断、4 个最终回答固定资料真实回放的成功记录，仅覆盖独立节点，不能替代当前提示词及完整研究链验证。各项修复过程、失败记录和边界统一见变更记录。",
+    "metadata" : {
+      "sourceId" : "project-doc-4",
+      "parentIndex" : 2,
+      "endOffset" : 1185,
+      "startOffset" : 818,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "已有验证",
+      "parentText" : "## 已有验证\r\n\r\n- 2026-11-02 提示词调整前后的 85 项针对性测试均为 84 通过、1 项历史回放未配置而跳过，零失败/错误；覆盖模板、消息结构、预算、证据可见范围、引用及节选保护。\r\n- 本次真实模型对照未完成：旧提示词部分回放请求失败，新提示词定向复测仍遇 TLS 握手失败，不能据此声称准确率提升；调用稳定性仍待验证。\r\n- 历史验证：2026-10-08 后端全量 390 项，382 通过、8 未启用，含真实 PostgreSQL 条件测试；前端已有 lint、18 项状态测试、生产构建及受控浏览器验证记录，不是本次重跑结果。\r\n- 旧版提示词有 10 个证据判断、4 个最终回答固定资料真实回放的成功记录，仅覆盖独立节点，不能替代当前提示词及完整研究链验证。各项修复过程、失败记录和边界统一见变更记录。",
+      "chunkId" : "project-doc-4:parent:2:child:0",
+      "parentId" : "project-doc-4:parent:2"
+    }
+  }, {
+    "id" : "4983f611-3bf8-3e49-ada4-3bd5f8d87d96",
+    "text" : "## 待验证\r\n\r\n待验证表示覆盖不足，不等于已确认故障。\r\n\r\n| 编号 | 仍需验证的范围 |\r\n| --- | --- |\r\n| V1 | 更广中文表述、陌生词、真实检索通道故障及大规模查询性能 |\r\n| V2 | 最新代码下前端、HTTP、真实模型、搜索、Embedding 和 PostgreSQL 的完整组合 |\r\n| V3 | 生产窗口规模、多批连续压缩、大量独立事实；摘要、永久事件和进程恢复的组合 |\r\n| V4 | 新版提示词真实模型对照，日期/版本及“最新稳定版”来源选择，分散事实、远处条件和内容引用正确性 |\r\n| V5 | 自然供应商错误、真实在途停止、底层取消以及完整生产恢复组合 |\r\n\r\n已测试场景有边界：700 Token 摘要目标是软约束；网页片段长度受限；关键词诊断与合法引用编号不能证明语义正确。HTTP 200、运行成功也不能代替答案质量检查。",
+    "metadata" : {
+      "sourceId" : "project-doc-4",
+      "parentIndex" : 3,
+      "endOffset" : 1583,
+      "startOffset" : 1189,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "待验证",
+      "parentText" : "## 待验证\r\n\r\n待验证表示覆盖不足，不等于已确认故障。\r\n\r\n| 编号 | 仍需验证的范围 |\r\n| --- | --- |\r\n| V1 | 更广中文表述、陌生词、真实检索通道故障及大规模查询性能 |\r\n| V2 | 最新代码下前端、HTTP、真实模型、搜索、Embedding 和 PostgreSQL 的完整组合 |\r\n| V3 | 生产窗口规模、多批连续压缩、大量独立事实；摘要、永久事件和进程恢复的组合 |\r\n| V4 | 新版提示词真实模型对照，日期/版本及“最新稳定版”来源选择，分散事实、远处条件和内容引用正确性 |\r\n| V5 | 自然供应商错误、真实在途停止、底层取消以及完整生产恢复组合 |\r\n\r\n已测试场景有边界：700 Token 摘要目标是软约束；网页片段长度受限；关键词诊断与合法引用编号不能证明语义正确。HTTP 200、运行成功也不能代替答案质量检查。",
+      "chunkId" : "project-doc-4:parent:3:child:0",
+      "parentId" : "project-doc-4:parent:3"
+    }
+  }, {
+    "id" : "748c5295-692c-318b-b43d-62e76b833bcd",
+    "text" : "## 待实现\r\n\r\n这些是扩展能力，按实际需要选择，不作为当前流程故障。\r\n\r\n| 编号 | 能力与当前边界 |\r\n| --- | --- |\r\n| P1 | 扩展完整回答和其他节点的质量回归及持续评测；证据节点已有 10 项、最终回答范围保持已有 4 项固定资料真实回放，默认不调用 API |\r\n| P2 | 有预算的动态重规划；当前只修复原任务，不新增任务或改依赖图 |\r\n| P3 | 任务 brief、提取笔记及结论管理；已有原始事件和完整任务结果 |\r\n| P4 | 认证/用户隔离、新请求幂等、整轮 Token 预算、自动后台恢复、可继续的暂停及更完整的取消/一致性保证 |\r\n| P5 | 子 Agent、沙箱、浏览器与 Skills/MCP；当前尚未引入 |\r\n\r\nP4 已实现的部分是会话锁、手动恢复、任务进度、主动终止及回答去重。没有有效保存点不能继续，已停止或被新轮取代的旧轮不能恢复；未保存的外部调用仍可能重发，尚无恰好一次保证。\r\n\r\n固定资料回放：PowerShell 设置 `$env:RESEARCH_QUALITY_VERIFY='true'`，执行 `mvn -o '-Dtest=EvidenceGateQualityLiveTest,FinalAnswerExcerptQualityLiveTest' test`，完成后 `Remove-Item Env:RESEARCH_QUALITY_VERIFY`。使用配置中的聊天模型，报告写入 `target/quality-reports/`；不搜索、不抓页、不读写数据库，接口失败和跳过均不算通过。",
+    "metadata" : {
+      "sourceId" : "project-doc-4",
+      "parentIndex" : 4,
+      "endOffset" : 2282,
+      "startOffset" : 1587,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "待实现",
+      "parentText" : "## 待实现\r\n\r\n这些是扩展能力，按实际需要选择，不作为当前流程故障。\r\n\r\n| 编号 | 能力与当前边界 |\r\n| --- | --- |\r\n| P1 | 扩展完整回答和其他节点的质量回归及持续评测；证据节点已有 10 项、最终回答范围保持已有 4 项固定资料真实回放，默认不调用 API |\r\n| P2 | 有预算的动态重规划；当前只修复原任务，不新增任务或改依赖图 |\r\n| P3 | 任务 brief、提取笔记及结论管理；已有原始事件和完整任务结果 |\r\n| P4 | 认证/用户隔离、新请求幂等、整轮 Token 预算、自动后台恢复、可继续的暂停及更完整的取消/一致性保证 |\r\n| P5 | 子 Agent、沙箱、浏览器与 Skills/MCP；当前尚未引入 |\r\n\r\nP4 已实现的部分是会话锁、手动恢复、任务进度、主动终止及回答去重。没有有效保存点不能继续，已停止或被新轮取代的旧轮不能恢复；未保存的外部调用仍可能重发，尚无恰好一次保证。\r\n\r\n固定资料回放：PowerShell 设置 `$env:RESEARCH_QUALITY_VERIFY='true'`，执行 `mvn -o '-Dtest=EvidenceGateQualityLiveTest,FinalAnswerExcerptQualityLiveTest' test`，完成后 `Remove-Item Env:RESEARCH_QUALITY_VERIFY`。使用配置中的聊天模型，报告写入 `target/quality-reports/`；不搜索、不抓页、不读写数据库，接口失败和跳过均不算通过。",
+      "chunkId" : "project-doc-4:parent:4:child:0",
+      "parentId" : "project-doc-4:parent:4"
+    }
+  }, {
+    "id" : "5ed78196-459f-34ff-9b8a-7712c9fdc5c7",
+    "text" : "## 暂缓或排除\r\n\r\n| 编号 | 决定 |\r\n| --- | --- |\r\n| D1 | 最终生成后独立逐条语义复核：用户决定暂缓 |\r\n| D2 | 配置凭据安全整理：用户此前决定暂缓，配置仍按本地环境管理 |\r\n| X1 | 费用核算与账单分摊：已排除，保留 Token 和耗时观测 |",
+    "metadata" : {
+      "sourceId" : "project-doc-4",
+      "parentIndex" : 5,
+      "endOffset" : 2433,
+      "startOffset" : 2286,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "暂缓或排除",
+      "parentText" : "## 暂缓或排除\r\n\r\n| 编号 | 决定 |\r\n| --- | --- |\r\n| D1 | 最终生成后独立逐条语义复核：用户决定暂缓 |\r\n| D2 | 配置凭据安全整理：用户此前决定暂缓，配置仍按本地环境管理 |\r\n| X1 | 费用核算与账单分摊：已排除，保留 Token 和耗时观测 |",
+      "chunkId" : "project-doc-4:parent:5:child:0",
+      "parentId" : "project-doc-4:parent:5"
+    }
+  }, {
+    "id" : "a72f9ca8-1140-3f27-ac91-8a9e615dc9f8",
+    "text" : "## 后续处理原则\r\n\r\n先核对现有代码与最新记录，再区分已确认缺陷、待验证范围和扩展能力。一次处理一个直接相关的事项，记录前后验证及真实依赖边界；尊重暂缓决定，不重复修复已完成项。完成实际修改后更新本清单与 CHANGELOG。",
+    "metadata" : {
+      "sourceId" : "project-doc-4",
+      "parentIndex" : 6,
+      "endOffset" : 2552,
+      "startOffset" : 2437,
+      "sourceType" : "MARKDOWN",
+      "childIndex" : 0,
+      "parentTitle" : "后续处理原则",
+      "parentText" : "## 后续处理原则\r\n\r\n先核对现有代码与最新记录，再区分已确认缺陷、待验证范围和扩展能力。一次处理一个直接相关的事项，记录前后验证及真实依赖边界；尊重暂缓决定，不重复修复已完成项。完成实际修改后更新本清单与 CHANGELOG。",
+      "chunkId" : "project-doc-4:parent:6:child:0",
+      "parentId" : "project-doc-4:parent:6"
+    }
+  } ],
+  "splitter" : "Current production VectorDocumentService.splitIntoDocuments"
+}

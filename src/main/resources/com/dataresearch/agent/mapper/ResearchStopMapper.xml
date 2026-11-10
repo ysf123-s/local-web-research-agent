@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dataresearch.agent.mapper.ResearchStopMapper">
+
+    <!-- 锁定本轮用户记录，使停止请求和回答写入按顺序提交。 -->
+    <select id="lockUserEvents" resultType="long" useCache="false">
+        SELECT id
+        FROM conversation_event
+        WHERE thread_id = #{threadId}
+          AND turn_id = #{turnId}
+          AND event_type = 'USER_MESSAGE'
+        ORDER BY id FOR UPDATE
+    </select>
+
+    <!-- 登记本轮停止请求，重复请求不新增记录。 -->
+    <insert id="request">
+        INSERT INTO research_turn_stop (thread_id, turn_id)
+        VALUES (#{threadId}, #{turnId}) ON CONFLICT (thread_id, turn_id) DO NOTHING
+    </insert>
+
+    <!-- 检查本轮是否已经请求停止。 -->
+    <select id="requested" resultType="boolean" useCache="false">
+        SELECT EXISTS (
+            SELECT 1
+            FROM research_turn_stop
+            WHERE thread_id = #{threadId}
+              AND turn_id = #{turnId}
+        )
+    </select>
+
+</mapper>

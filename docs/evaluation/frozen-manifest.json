@@ -1,0 +1,8 @@
+{
+  "frozen_at": "2026-11-10T11:01:00.975104+00:00",
+  "corpus_fixture_sha256": "3c78c4802b8eb74bd8c0d19b8bdb155d9e37e70e08b8e93c47d22ccc0957bb06",
+  "questions_sha256": "0c4d3d0a131df1aab4e26046959ae4bfd85c0d1e94460ca8bb6ed5ef7da7ccbd",
+  "questions": 15,
+  "parents": 29,
+  "sources": 4
+}

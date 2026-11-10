@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dataresearch.agent.mapper.ResearchTaskProgressMapper">
+
+    <!-- 每个任务的工具调用次数。 -->
+    <resultMap id="toolCallRow" type="com.dataresearch.agent.mapper.ResearchTaskProgressMapper$ToolCallRow">
+        <constructor>
+            <arg column="task_id" javaType="string" />
+            <arg column="tool_name" javaType="string" />
+            <arg column="calls" javaType="_int" />
+        </constructor>
+    </resultMap>
+
+    <!-- 任务阶段与进度 JSON。 -->
+    <resultMap id="progressRow" type="com.dataresearch.agent.mapper.ResearchTaskProgressMapper$ProgressRow">
+        <constructor>
+            <arg column="phase" javaType="string" />
+            <arg column="payload" javaType="string" />
+        </constructor>
+    </resultMap>
+
+    <!-- 原轮次的预算上限。 -->
+    <resultMap id="limits" type="com.dataresearch.agent.service.ResearchTaskProgressStore$Limits">
+        <constructor>
+            <arg column="tool_limit" javaType="_int" />
+            <arg column="retry_limit" javaType="_int" />
+        </constructor>
+    </resultMap>
+
+    <!-- 读取指定阶段已保存的任务进度。 -->
+    <select id="find" resultType="string" useCache="false">
+        SELECT payload::text
+        FROM research_task_progress
+        WHERE thread_id = #{threadId}
+          AND turn_id = #{turnId}
+          AND phase = #{phase}
+    </select>
+
+    <!-- 保存或更新指定阶段的任务进度。 -->
+    <insert id="save">
+        INSERT INTO research_task_progress(thread_id, turn_id, phase, payload)
+        VALUES (#{threadId}, #{turnId}, #{phase}, CAST(#{payload} AS jsonb))
+        ON CONFLICT (thread_id, turn_id, phase) DO UPDATE
+        SET payload = EXCLUDED.payload, updated_at = now()
+    </insert>
+
+    <!-- 统计本轮各任务的工具调用次数。 -->
+    <select id="calls" resultMap="toolCallRow" useCache="false">
+        SELECT payload->'arguments'->>'taskId' AS task_id,
+               payload->>'toolName' AS tool_name, count(*) AS calls
+        FROM conversation_event
+        WHERE thread_id = #{threadId}
+          AND turn_id = #{turnId}
+          AND event_type = 'TOOL_CALL'
+        GROUP BY task_id, tool_name
+    </select>
+
+    <!-- 按阶段读取任务进度，供运行状态展示。 -->
+    <select id="phases" resultMap="progressRow" useCache="false">
+        SELECT phase, payload::text
+        FROM research_task_progress
+        WHERE thread_id = #{threadId}
+          AND turn_id = #{turnId}
+        ORDER BY phase
+    </select>
+
+    <!-- 读取初次执行时保存的预算上限。 -->
+    <select id="initialLimits" resultMap="limits" useCache="false">
+        SELECT (payload->>'toolLimit')::int AS tool_limit,
+               (payload->>'retryLimit')::int AS retry_limit
+        FROM research_task_progress
+        WHERE thread_id = #{threadId}
+          AND turn_id = #{turnId}
+          AND phase = 'INITIAL'
+    </select>
+
+</mapper>

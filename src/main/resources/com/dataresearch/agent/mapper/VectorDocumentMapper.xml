@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dataresearch.agent.mapper.VectorDocumentMapper">
+
+    <!-- 关键词检索结果的字段映射。 -->
+    <resultMap id="keywordRow" type="com.dataresearch.agent.mapper.VectorDocumentMapper$KeywordRow">
+        <constructor>
+            <arg column="id" javaType="string" />
+            <arg column="content" javaType="string" />
+            <arg column="metadata" javaType="string" />
+            <arg column="keyword_score" javaType="_double" />
+        </constructor>
+    </resultMap>
+
+    <!-- 读取指定资料的片段编号，用于重新入库后清理旧片段。 -->
+    <select id="sourceChunkIds" resultType="string" useCache="false">
+        SELECT id::text AS id
+        FROM vector_store
+        WHERE metadata::jsonb ->> 'sourceId' = #{sourceId}
+    </select>
+
+    <!-- 创建正文和父章节标题的全文检索索引。 -->
+    <update id="createKeywordIndex">
+        CREATE INDEX IF NOT EXISTS idx_vector_store_keyword_search
+            ON vector_store USING GIN (
+                to_tsvector(
+                    'simple',
+                    coalesce(content, '') || ' ' ||
+                    coalesce(metadata::jsonb ->> 'parentTitle', '')
+                )
+            )
+    </update>
+
+    <!-- 结合全文匹配、短语匹配和关键词匹配，按得分返回片段。 -->
+    <select id="keywordSearch" resultMap="keywordRow" useCache="false">
+        WITH query_input AS (
+            SELECT #{queryText}::text AS query_text,
+                   websearch_to_tsquery('simple', #{query}) AS query_vector,
+                   #{terms}::jsonb AS terms
+        ), documents AS (
+            SELECT id::text AS id,
+                   content,
+                   metadata,
+                   lower(coalesce(content, '') || ' ' ||
+                         coalesce(metadata::jsonb ->> 'parentTitle', '')) AS search_text,
+                   to_tsvector(
+                       'simple',
+                       coalesce(content, '') || ' ' ||
+                       coalesce(metadata::jsonb ->> 'parentTitle', '')
+                   ) AS document_vector
+            FROM vector_store
+        ), scored AS (
+            SELECT documents.*,
+                   document_vector @@ query_vector AS full_text_match,
+                   ts_rank_cd(document_vector, query_vector) AS full_text_score,
+                   strpos(search_text, lower(query_text)) > 0 AS phrase_match,
+                   jsonb_array_length(terms) AS term_count,
+                   (SELECT count(*)
+                    FROM jsonb_array_elements_text(terms) AS keywords(term)
+                    WHERE strpos(search_text, lower(term)) > 0) AS term_matches
+            FROM documents CROSS JOIN query_input
+        )
+        SELECT id,
+               content,
+               metadata::text AS metadata,
+               (CASE WHEN phrase_match THEN 2.0 ELSE 0.0 END + full_text_score +
+                term_matches::double precision / greatest(term_count, 1)) AS keyword_score
+        FROM scored
+        WHERE full_text_match OR phrase_match
+           OR (term_count > 0 AND
+               term_matches >= greatest(least(2, term_count), ceil(term_count * 0.25)))
+        ORDER BY keyword_score DESC, id
+        LIMIT #{limit}
+    </select>
+
+</mapper>

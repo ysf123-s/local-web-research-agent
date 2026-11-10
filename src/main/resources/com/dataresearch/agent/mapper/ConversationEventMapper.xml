@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dataresearch.agent.mapper.ConversationEventMapper">
+
+    <!-- 事件记录的字段映射。 -->
+    <resultMap id="eventRow" type="com.dataresearch.agent.mapper.ConversationEventMapper$EventRow">
+        <constructor>
+            <arg column="id" javaType="_long" />
+            <arg column="turn_id" javaType="string" />
+            <arg column="event_type" javaType="string" />
+            <arg column="call_id" javaType="string" />
+            <arg column="payload" javaType="string" />
+        </constructor>
+    </resultMap>
+
+    <!-- 会话列表的字段映射。 -->
+    <resultMap id="threadRow" type="com.dataresearch.agent.mapper.ConversationEventMapper$ThreadRow">
+        <constructor>
+            <arg column="thread_id" javaType="string" />
+            <arg column="title" javaType="string" />
+            <arg column="updated_at" javaType="java.time.OffsetDateTime" />
+            <arg column="message_count" javaType="_long" />
+            <arg column="last_message_id" javaType="_long" />
+        </constructor>
+    </resultMap>
+
+    <!-- 聊天消息的字段映射。 -->
+    <resultMap id="messageRow" type="com.dataresearch.agent.mapper.ConversationEventMapper$MessageRow">
+        <constructor>
+            <arg column="id" javaType="_long" />
+            <arg column="turn_id" javaType="string" />
+            <arg column="event_type" javaType="string" />
+            <arg column="payload" javaType="string" />
+            <arg column="created_at" javaType="java.time.OffsetDateTime" />
+            <arg column="stopped" javaType="_boolean" />
+        </constructor>
+    </resultMap>
+
+    <!-- 读取本轮问题；轮次为空时读取该会话最新问题。 -->
+    <select id="latestUser" resultMap="eventRow" useCache="false">
+        SELECT id, turn_id, event_type, call_id, payload
+        FROM conversation_event
+        WHERE thread_id = #{threadId}
+          AND event_type = 'USER_MESSAGE'
+          AND (#{turnId} = '' OR turn_id = #{turnId})
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <!-- 查询本轮已保存的助手回答。 -->
+    <select id="findAnswers" resultMap="eventRow" useCache="false">
+        SELECT id, turn_id, event_type, call_id, payload::text AS payload
+        FROM conversation_event
+        WHERE thread_id = #{threadId}
+          AND turn_id = #{turnId}
+          AND event_type = 'ASSISTANT_MESSAGE'
+        ORDER BY id
+    </select>
+
+    <!-- 按事件编号读取原始记录。 -->
+    <select id="find" resultMap="eventRow" useCache="false">
+        SELECT id, turn_id, event_type, call_id, payload::text AS payload
+        FROM conversation_event
+        WHERE thread_id = #{threadId}
+          AND id = #{id}
+    </select>
+
+    <!-- 读取可用的最新摘要，包含本轮已经生成的摘要。 -->
+    <select id="latestCompaction" resultMap="eventRow" useCache="false">
+        SELECT id, turn_id, event_type, call_id, payload::text AS payload
+        FROM conversation_event
+        WHERE thread_id = #{threadId}
+          AND event_type = 'COMPACTION'
+          AND (id &lt; #{beforeEventId} OR turn_id = #{currentTurnId})
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <!-- 读取摘要尚未覆盖的历史，排除停止轮次。 -->
+    <select id="history" resultMap="eventRow" useCache="false">
+        SELECT e.id, e.turn_id, e.event_type, e.call_id, e.payload::text AS payload
+        FROM conversation_event e
+        WHERE e.thread_id = #{threadId}
+          AND e.id > #{afterEventId}
+          AND e.id &lt; #{beforeEventId}
+          AND e.event_type NOT IN ('COMPACTION', 'LLM_CALL', 'LLM_RESULT')
+          AND NOT EXISTS (
+              SELECT 1
+              FROM research_turn_stop s
+              WHERE s.thread_id = e.thread_id
+                AND s.turn_id = e.turn_id
+          )
+        ORDER BY e.id
+    </select>
+
+    <!-- 追加事件并返回编号；RETURNING 使用 select 声明，标记为数据变更。 -->
+    <select id="append" resultType="long" useCache="false" affectData="true" flushCache="true">
+        INSERT INTO conversation_event (thread_id, turn_id, event_type, call_id, payload)
+        VALUES (#{threadId}, #{turnId}, #{eventType}, #{callId}, #{payload}::jsonb)
+        RETURNING id
+    </select>
+
+    <!-- 保存完整直接回答，同轮重复写入时保持原记录。 -->
+    <select id="insertDirectAnswer" resultMap="eventRow" useCache="false" affectData="true" flushCache="true">
+        INSERT INTO conversation_event (thread_id, turn_id, event_type, call_id, payload)
+        VALUES (#{threadId}, #{turnId}, 'ASSISTANT_MESSAGE', NULL, #{payload}::jsonb)
+        ON CONFLICT (thread_id, turn_id)
+            WHERE event_type = 'ASSISTANT_MESSAGE'
+              AND payload->>'node' = 'entry_direct'
+        DO NOTHING
+        RETURNING id, turn_id, event_type, call_id, payload::text AS payload
+    </select>
+
+    <!-- 保存完整最终回答，同轮重复写入时保持原记录。 -->
+    <select id="insertFinalAnswer" resultMap="eventRow" useCache="false" affectData="true" flushCache="true">
+        INSERT INTO conversation_event (thread_id, turn_id, event_type, call_id, payload)
+        VALUES (#{threadId}, #{turnId}, 'ASSISTANT_MESSAGE', NULL, #{payload}::jsonb)
+        ON CONFLICT (thread_id, turn_id)
+            WHERE event_type = 'ASSISTANT_MESSAGE'
+              AND payload->>'node' = 'final_answer'
+        DO NOTHING
+        RETURNING id, turn_id, event_type, call_id, payload::text AS payload
+    </select>
+
+    <!-- 按最新消息编号分页读取会话列表。 -->
+    <select id="threads" resultMap="threadRow" useCache="false">
+        WITH threads AS (
+            SELECT thread_id, MIN(id) FILTER (WHERE event_type = 'USER_MESSAGE') AS first_user_id,
+                   MAX(id) AS last_message_id, MAX(created_at) AS updated_at, COUNT(*) AS message_count
+            FROM conversation_event
+            WHERE event_type IN ('USER_MESSAGE', 'ASSISTANT_MESSAGE')
+            GROUP BY thread_id
+        )
+        SELECT t.thread_id, first.payload->>'text' AS title, t.updated_at, t.message_count, t.last_message_id
+        FROM threads t
+        JOIN conversation_event first ON first.id = t.first_user_id
+        WHERE t.last_message_id &lt; #{beforeId}
+        ORDER BY t.last_message_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 检查会话是否有用户消息。 -->
+    <select id="threadExists" resultType="boolean" useCache="false">
+        SELECT EXISTS (
+            SELECT 1
+            FROM conversation_event
+            WHERE thread_id = #{threadId}
+              AND event_type = 'USER_MESSAGE'
+        )
+    </select>
+
+    <!-- 分页读取聊天消息，同时标注所属轮次是否已停止。 -->
+    <select id="messages" resultMap="messageRow" useCache="false">
+        SELECT e.id, e.turn_id, e.event_type, e.payload, e.created_at,
+               EXISTS (SELECT 1 FROM research_turn_stop s
+                       WHERE s.thread_id = e.thread_id
+                         AND s.turn_id = e.turn_id) AS stopped
+        FROM conversation_event e
+        WHERE e.thread_id = #{threadId}
+          AND e.id &lt; #{beforeId}
+          AND e.event_type IN ('USER_MESSAGE', 'ASSISTANT_MESSAGE')
+        ORDER BY e.id DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

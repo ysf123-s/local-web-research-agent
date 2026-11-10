@@ -1,0 +1,72 @@
+{
+  "dataset": "15 frozen custom questions over four existing project Markdown documents",
+  "questions": 15,
+  "valid_questions": 15,
+  "sources": 4,
+  "parent_chapters": 29,
+  "chunks": 29,
+  "embedding_model": "qwen3.7-text-embedding-flash",
+  "dimensions": 1024,
+  "vector_top5_hits": 14,
+  "hybrid_top5_hits": 14,
+  "vector_top1_hits": 11,
+  "hybrid_top1_hits": 14,
+  "top1_metric_role": "Supplementary descriptive statistic from per-query rankings; Top-5 is the planned primary metric",
+  "embedding_calls": 24,
+  "embedding_failures_in_completed_run": 0,
+  "frozen_hashes_verified": true,
+  "categories": {
+    "exact_term": {
+      "questions": 5,
+      "vector_top5_hits": 5,
+      "hybrid_top5_hits": 5,
+      "vector_top1_hits": 5,
+      "hybrid_top1_hits": 5
+    },
+    "semantic_paraphrase": {
+      "questions": 5,
+      "vector_top5_hits": 4,
+      "hybrid_top5_hits": 4,
+      "vector_top1_hits": 1,
+      "hybrid_top1_hits": 4
+    },
+    "similar_content": {
+      "questions": 5,
+      "vector_top5_hits": 5,
+      "hybrid_top5_hits": 5,
+      "vector_top1_hits": 5,
+      "hybrid_top1_hits": 5
+    }
+  },
+  "top1_promotions": [
+    {
+      "id": "S1",
+      "query": "聊得太久放不下模型输入时，系统怎样精简旧对话又留下原文？",
+      "vector_rank": 5,
+      "hybrid_rank": 1
+    },
+    {
+      "id": "S3",
+      "query": "我只想翻看过去说过的话，应该从哪个接口按页取更早的消息？",
+      "vector_rank": 2,
+      "hybrid_rank": 1
+    },
+    {
+      "id": "S5",
+      "query": "只搜到了网页标题和链接，没有能读的内容，系统能据此给出有依据的结论吗？",
+      "vector_rank": 2,
+      "hybrid_rank": 1
+    }
+  ],
+  "top1_regressions": [],
+  "both_top5_miss": [
+    {
+      "id": "S4",
+      "query": "同一份资料被修改后再次上传，系统会先清理旧内容，还是先保证新内容写入成功？",
+      "vector_rank": 8,
+      "hybrid_rank": 0
+    }
+  ],
+  "top5_difference_percentage_points": 0.0,
+  "top1_difference_percentage_points": 20.0
+}
