@@ -10,7 +10,7 @@
 # 已通过任务验收的深度任务及证据编号关联（正文见本地和网页证据列表）
 {researchFindings}
 
-# 未通过验收的任务（只能用于说明缺口、冲突或未完成部分）
+# 未通过验收的任务（缺口、冲突或未完成部分写入 unresolved；confirmedEvidenceIds 中的资料已确认该任务的部分事实，正文见证据列表）
 {unresolvedFindings}
 
 # AI 搜索候选答案

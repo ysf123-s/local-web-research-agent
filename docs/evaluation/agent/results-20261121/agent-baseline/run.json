@@ -1,0 +1,22 @@
+{
+  "runId" : "agent-baseline-20261121-044520",
+  "variant" : "agent-baseline",
+  "caseSetVersion" : 1,
+  "annotatedOn" : "2026-11-21",
+  "fingerprint" : "0decbdd80899d2ef19fe7c9ef722c40ef85f235b66f9726d7e8550364738d40f",
+  "startedAt" : "2026-11-21T04:45:20.243086187Z",
+  "repeats" : 2,
+  "caseFilter" : [ ],
+  "settings" : {
+    "research.execution.max-concurrency" : "3",
+    "research.evaluation.judge-reasoning-effort" : "medium",
+    "research.web-search.provider" : "tavily",
+    "spring.ai.openai.chat.options.model" : "gpt-6.1-sol",
+    "research.execution.max-task-retries" : "1",
+    "research.execution.task-mode" : "agent",
+    "research.execution.max-tool-calls" : "12",
+    "spring.ai.openai.chat.options.reasoning-effort" : "low",
+    "database" : "research_agent",
+    "research.web-search.fallback-provider" : "exa"
+  }
+}

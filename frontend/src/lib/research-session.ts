@@ -1,4 +1,4 @@
-import type { ResearchApi, ResearchResponse, ResearchSource, ThreadSummary } from "./research-api";
+import type { EventStream, ResearchApi, ResearchEvent, ResearchResponse, ResearchSource, ThreadSummary } from "./research-api";
 
 export type ChatMessage = {
   id: string;
@@ -24,6 +24,10 @@ export type SessionState = {
   historyError: string;
   messagesNextBeforeId: string | null;
   messagesLoading: boolean;
+  /** 本轮推送来的执行步骤（工具调用、模型调用），只用于显示过程。 */
+  events: ResearchEvent[];
+  /** 进度推送是否正常；断开时按原间隔轮询。 */
+  streaming: boolean;
 };
 
 type Run = {
@@ -44,7 +48,7 @@ export class ResearchSession {
   private state: SessionState = {
     threadId: "", messages: [], status: null, running: false, ready: false, error: "",
     threads: [], threadsNextBeforeId: null, historyLoading: false, historyError: "",
-    messagesNextBeforeId: null, messagesLoading: false,
+    messagesNextBeforeId: null, messagesLoading: false, events: [], streaming: false,
   };
   private listeners = new Set<() => void>();
   private storage?: Storage;
@@ -60,6 +64,7 @@ export class ResearchSession {
   private cancelSend = false;
   private requestPending = false;
   private historyRefreshPending = false;
+  private stream?: { turnId: string; handle?: EventStream };
 
   constructor(private api: ResearchApi, private pollMs = 1500) {}
 
@@ -103,6 +108,7 @@ export class ResearchSession {
       if (lifecycle !== this.lifecycle) return;
       this.connected = false;
       clearTimeout(this.timer);
+      this.closeStream();
     };
   }
 
@@ -120,7 +126,9 @@ export class ResearchSession {
   private schedule() {
     clearTimeout(this.timer);
     if (this.connected && this.state.running) {
-      this.timer = setTimeout(() => { void this.check(this.connection); }, this.pollMs);
+      // 进度推送正常时轮询只作兜底，放慢到 4 倍间隔。
+      const delay = this.state.streaming ? this.pollMs * 4 : this.pollMs;
+      this.timer = setTimeout(() => { void this.check(this.connection); }, delay);
     }
   }
 
@@ -136,6 +144,8 @@ export class ResearchSession {
         // ask 追加新的用户事件前，服务器报告的最新轮次可能仍是上一轮。
         if (status.turn_id && status.turn_id !== run.previousTurnId) {
           run.turnId = status.turn_id;
+          // 只订阅仍在运行的轮；已结束的轮直接取结果，不再重开推送。
+          if (busy(status)) this.openStream(run.turnId);
           if (run.stopRequested && !run.stopConfirmed
               && !["COMPLETED", "STOPPED"].includes(status.resume_status ?? "")) {
             await this.sendStop(run);
@@ -209,6 +219,7 @@ export class ResearchSession {
       if (busy(status)) {
         this.run = { assistantId: assistant?.id ?? "", previousTurnId: "", turnId: status.turn_id,
           stopRequested: status.resume_status === "STOPPING", stopConfirmed: status.resume_status === "STOPPING" };
+        this.openStream(status.turn_id);
       }
       this.update({ messages, status, running: busy(status), ready: true, messagesLoading: false, messagesNextBeforeId: page.nextBeforeId });
       this.schedule();
@@ -224,8 +235,9 @@ export class ResearchSession {
     this.run = null;
     this.requestPending = false;
     clearTimeout(this.timer);
+    this.closeStream();
     const connection = ++this.connection;
-    this.update({ threadId, messages: [], status: null, running: false, ready: false, error: "", messagesNextBeforeId: null });
+    this.update({ threadId, messages: [], status: null, running: false, ready: false, error: "", messagesNextBeforeId: null, events: [] });
     await this.loadActive(connection);
   };
 
@@ -272,10 +284,12 @@ export class ResearchSession {
     // 先显示用户消息和空的回答占位；研究完成后填回同一条助手消息。
     const assistantId = crypto.randomUUID();
     const run: Run = { assistantId, previousTurnId: previous.turn_id, turnId: "", stopRequested: false };
+    this.closeStream();
     this.run = run;
     this.requestPending = true;
     this.update({
       status: null,
+      events: [],
       messages: [...this.state.messages,
         { id: crypto.randomUUID(), role: "user", text: question.trim(), createdAt: new Date().toISOString() },
         { id: assistantId, role: "assistant", text: "", pending: true, createdAt: new Date().toISOString() }],
@@ -291,11 +305,13 @@ export class ResearchSession {
     const last = this.state.messages.at(-1);
     const assistantId = last?.role === "assistant" ? last.id : crypto.randomUUID();
     const run: Run = { assistantId, previousTurnId: "", turnId, stopRequested: false };
+    this.closeStream();
     this.run = run;
     const messages = last?.id === assistantId
       ? this.state.messages.map((message) => message.id === assistantId ? { ...message, text: "", pending: true } : message)
       : [...this.state.messages, { id: assistantId, role: "assistant" as const, text: "", pending: true, createdAt: new Date().toISOString() }];
-    this.update({ messages, running: true, error: "", status: { ...this.state.status, resume_status: "RUNNING", can_resume: false } });
+    this.update({ messages, running: true, error: "", events: [], status: { ...this.state.status, resume_status: "RUNNING", can_resume: false } });
+    this.openStream(turnId);
     this.schedule();
     await this.execute(() => this.api.resume(this.state.threadId, turnId), run);
   };
@@ -393,6 +409,45 @@ export class ResearchSession {
     }
   }
 
+  /**
+   * 订阅本轮进度推送，同一轮只开一路。推送只用于显示执行过程；
+   * 是否结束、最终回答仍以状态查询为准，推送断开时轮询照常进行。
+   */
+  private openStream(turnId: string) {
+    if (!this.api.events || !turnId || !this.connected || this.stream?.turnId === turnId) return;
+    this.closeStream();
+    const threadId = this.state.threadId;
+    const stream: { turnId: string; handle?: EventStream } = { turnId };
+    const current = () => this.stream === stream && threadId === this.state.threadId;
+    this.stream = stream;
+    stream.handle = this.api.events(threadId, turnId, {
+      onEvent: (event) => {
+        if (!current()) return;
+        // 重连时后端从 Last-Event-ID 之后继续；这里再按编号去重一次。
+        const last = this.state.events.at(-1);
+        if (last && event.id <= last.id) return;
+        this.update({ events: [...this.state.events, event], streaming: true });
+      },
+      onProgress: (progress) => {
+        if (!current()) return;
+        this.update({ streaming: true, status: { ...this.state.status, ...progress } });
+      },
+      onEnd: () => {
+        if (!current()) return;
+        this.closeStream();
+        // 推送说明本轮已结束：立即查询一次状态取回结果，不等下一次轮询。
+        if (this.run) void this.check(this.connection);
+      },
+      onError: () => { if (current() && this.state.streaming) this.update({ streaming: false }); },
+    });
+  }
+
+  private closeStream() {
+    const stream = this.stream;
+    this.stream = undefined;
+    stream?.handle?.close();
+    if (this.state.streaming) this.update({ streaming: false });
+  }
   /** 创建新的会话编号；旧会话仍保存在数据库中，可从侧栏重新打开。 */
   newChat = () => {
     if (this.state.running || this.preparing) return;
@@ -400,7 +455,8 @@ export class ResearchSession {
     this.requestPending = false;
     ++this.connection;
     clearTimeout(this.timer);
-    this.update({ threadId: crypto.randomUUID(), messages: [], status: null, error: "", ready: true, messagesLoading: false, messagesNextBeforeId: null });
+    this.closeStream();
+    this.update({ threadId: crypto.randomUUID(), messages: [], status: null, error: "", ready: true, messagesLoading: false, messagesNextBeforeId: null, events: [] });
     void this.refreshThreads();
   };
 }

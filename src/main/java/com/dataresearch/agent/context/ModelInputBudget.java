@@ -1,6 +1,8 @@
 package com.dataresearch.agent.context;
 
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tokenizer.JTokkitTokenCountEstimator;
@@ -49,8 +51,20 @@ public final class ModelInputBudget {
 
     // 计算token
     public long estimate(Message message) {
-        return (long) estimator.estimate(message.getText())
+        long tokens = (long) estimator.estimate(message.getText())
                 + estimator.estimate(message.getMessageType().getValue()) + 4;
+        // 工具调用参数和工具结果不在 getText() 里，要单独计入，否则工具循环会低估输入。
+        if (message instanceof AssistantMessage assistant && assistant.hasToolCalls()) {
+            for (AssistantMessage.ToolCall call : assistant.getToolCalls()) {
+                tokens += estimator.estimate(call.name()) + estimator.estimate(call.arguments()) + 4;
+            }
+        }
+        if (message instanceof ToolResponseMessage tools) {
+            for (ToolResponseMessage.ToolResponse response : tools.getResponses()) {
+                tokens += estimator.estimate(response.name()) + estimator.estimate(response.responseData()) + 4;
+            }
+        }
+        return tokens;
     }
 
     public long estimate(Prompt prompt) {

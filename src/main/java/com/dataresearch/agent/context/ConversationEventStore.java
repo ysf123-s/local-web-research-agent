@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -276,6 +277,18 @@ public final class ConversationEventStore {
         return append(threadId, turnId, EventType.LLM_RESULT, callId, payload);
     }
 
+    /** 推送进度用：读取某一轮在 afterId 之后的事件，按编号升序，最多 limit 条。 */
+    public List<TurnEvent> turnEvents(String threadId, String turnId, long afterId, int limit) {
+        return events.turnEvents(threadId, turnId, afterId, limit).stream().map(row -> {
+            try {
+                return new TurnEvent(row.id(), EventType.valueOf(row.eventType()), row.callId(),
+                        mapper.readTree(row.payload()), row.createdAt());
+            }
+            catch (JsonProcessingException exception) {
+                throw new IllegalStateException("无法读取会话事件 JSON", exception);
+            }
+        }).toList();
+    }
     /** 按记录 ID 精确读取，包括压缩后已退出 LLM 窗口的工具原文。 */
     public Optional<StoredEvent> find(String threadId, long id) {
         return events.find(threadId, id).stream().findFirst().map(this::toEvent);
@@ -381,6 +394,8 @@ public final class ConversationEventStore {
      */
     public record Compaction(String summary, long coveredThroughId) {
     }
+
+    public record TurnEvent(long id, EventType type, String callId, JsonNode payload, OffsetDateTime createdAt) { }
 
     public record StoredEvent(long id, String turnId, EventType type, String callId, JsonNode payload) {
     }

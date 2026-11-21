@@ -35,6 +35,17 @@ public final class LlmCallRecorder {
      */
     public <T> T record(String threadId, String turnId, String stage, int attempt,
             ChatClient.CallResponseSpec spec, Function<String, T> parser) {
+        return recordResponse(threadId, turnId, stage, attempt, spec, response -> parser.apply(text(response)));
+    }
+
+    /** 工具调用循环需要完整响应里的 tool_calls，记录方式与 record 相同。 */
+    public ChatResponse recordResponse(String threadId, String turnId, String stage, int attempt,
+            ChatClient.CallResponseSpec spec) {
+        return recordResponse(threadId, turnId, stage, attempt, spec, Function.identity());
+    }
+
+    private <T> T recordResponse(String threadId, String turnId, String stage, int attempt,
+            ChatClient.CallResponseSpec spec, Function<ChatResponse, T> parser) {
         String callId = UUID.randomUUID().toString();
         // 存档
         eventStore.appendLlmCall(threadId, turnId, callId, stage, attempt);
@@ -49,7 +60,7 @@ public final class LlmCallRecorder {
             throw exception;
         }
         try {
-            T parsed = parser.apply(text(response));
+            T parsed = parser.apply(response);
             // 写入数据库
             append(threadId, turnId, callId, OUTCOME_OK, startNanos, response, null);
             return parsed;

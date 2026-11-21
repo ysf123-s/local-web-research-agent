@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ResearchApi, ResearchResponse } from "./research-api";
+import type { EventHandlers, ResearchApi, ResearchResponse } from "./research-api";
 import { safeSourceUrl } from "./research-api";
 import { ResearchSession } from "./research-session";
 
@@ -164,4 +164,68 @@ test("立即停止后 ask 先失败，也要终止留下的保存点", async (t)
   assert.deepEqual(h.stops, ["new"]);
   assert.equal(h.session.getSnapshot().status?.resume_status, "STOPPED");
   assert.equal(h.session.getSnapshot().status?.can_resume, false);
+});
+
+function setupWithEvents() {
+  const h = setup();
+  const opened: string[] = [];
+  const closed: string[] = [];
+  const handlers: EventHandlers[] = [];
+  h.api.events = (_thread, turn, listeners) => {
+    opened.push(turn);
+    handlers.push(listeners);
+    return { close: () => { closed.push(turn); } };
+  };
+  return { ...h, opened, closed, handlers };
+}
+
+test("进度推送：拿到新轮编号后订阅该轮，事件按编号去重，收到 end 立即查询结果", async (t) => {
+  const h = setupWithEvents(); t.after(h.session.connect()); await tick();
+  const sent = h.session.ask("问题"); await tick();
+  assert.deepEqual(h.opened, [], "新轮编号确定前不订阅，避免订阅到上一轮");
+  h.setStatus(response("new", "RUNNING")); await h.session.refresh();
+  assert.deepEqual(h.opened, ["new"]);
+  const stream = h.handlers[0];
+  stream.onEvent({ id: 1, type: "TOOL_CALL", callId: "c1", tool: "ai_web_search", query: "q" });
+  stream.onEvent({ id: 1, type: "TOOL_CALL", callId: "c1", tool: "ai_web_search", query: "q" });
+  stream.onEvent({ id: 2, type: "TOOL_RESULT", callId: "c1", success: true, kind: "search", count: 3 });
+  stream.onProgress(response("new", "RUNNING", { next_node: "research_tasks", tool_call_count: 1 }));
+  assert.deepEqual(h.session.getSnapshot().events.map((event) => event.id), [1, 2]);
+  assert.equal(h.session.getSnapshot().status?.next_node, "research_tasks");
+  assert.equal(h.session.getSnapshot().streaming, true);
+  h.setStatus(response("new", "COMPLETED", { result: { thread_id: "test", turn_id: "new", answer: "推送结束后取回的回答" } }));
+  stream.onEnd(response("new", "COMPLETED")); await tick(); await tick();
+  assert.equal(h.session.getSnapshot().messages[1].text, "推送结束后取回的回答");
+  assert.equal(h.session.getSnapshot().running, false);
+  assert.deepEqual(h.closed, ["new"]);
+  assert.equal(h.session.getSnapshot().events.length, 2, "结束后保留执行过程");
+  h.ask.resolve(response("new", "COMPLETED", { answer: "推送结束后取回的回答" })); await sent;
+  assert.deepEqual(h.opened, ["new"], "同一轮不重复订阅");
+});
+
+test("推送断开时标记为未连接，轮询继续；新会话后旧推送的事件被忽略", async (t) => {
+  const h = setupWithEvents(); t.after(h.session.connect()); await tick();
+  const sent = h.session.ask("问题"); await tick();
+  h.setStatus(response("new", "RUNNING")); await h.session.refresh();
+  const stream = h.handlers[0];
+  stream.onEvent({ id: 1, type: "LLM_CALL", callId: "m1", stage: "EntryNode" });
+  stream.onError();
+  assert.equal(h.session.getSnapshot().streaming, false);
+  h.setStatus(response("new", "COMPLETED", { result: { thread_id: "test", turn_id: "new", answer: "轮询拿到的回答" } }));
+  await h.session.refresh();
+  assert.equal(h.session.getSnapshot().messages[1].text, "轮询拿到的回答");
+  h.session.newChat();
+  assert.deepEqual(h.closed, ["new"]);
+  stream.onEvent({ id: 2, type: "LLM_RESULT", callId: "m1", outcome: "OK" });
+  stream.onEnd(response("new", "COMPLETED"));
+  assert.deepEqual(h.session.getSnapshot().events, []);
+  h.ask.resolve(response("new", "COMPLETED", { answer: "轮询拿到的回答" })); await sent;
+});
+
+test("刷新页面时若本轮仍在运行，直接订阅该轮并从头补发步骤", async (t) => {
+  const h = setupWithEvents();
+  h.setStatus(response("running-turn", "RUNNING"));
+  t.after(h.session.connect()); await tick(); await tick();
+  assert.deepEqual(h.opened, ["running-turn"]);
+  assert.equal(h.session.getSnapshot().running, true);
 });

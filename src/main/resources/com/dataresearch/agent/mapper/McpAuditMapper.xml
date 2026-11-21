@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dataresearch.agent.mapper.McpAuditMapper">
+
+    <!-- 记录一次 MCP 工具调用；参数在写入前已做成摘要。 -->
+    <insert id="insert">
+        INSERT INTO mcp_audit (client_id, tool, arguments, outcome, duration_millis, error)
+        VALUES (#{clientId}, #{tool}, #{arguments}::jsonb, #{outcome}, #{durationMillis}, #{error})
+    </insert>
+</mapper>

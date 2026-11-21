@@ -1,0 +1,6 @@
+# 当前子任务
+- 任务编号：{taskId}
+- 子问题：{question}
+- 完成标准：{successCriteria}
+- 允许的数据来源：{source}
+- 建议首个检索词：{queryHint}

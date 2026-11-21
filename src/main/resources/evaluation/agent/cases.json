@@ -1,0 +1,307 @@
+{
+  "version": 1,
+  "annotatedOn": "2026-11-21",
+  "description": "端到端回答质量评测题集，运行前冻结。网页题的参考答案由标注人在标注日查阅官方来源确认；本地题依赖 corpus 目录下的虚构内部资料，答案只能来自这些资料。",
+  "corpus": [
+    {"sourceId": "eval-novaqueue-ops-manual", "file": "novaqueue-ops-manual.md"},
+    {"sourceId": "eval-incident-20260914", "file": "incident-20260914.md"},
+    {"sourceId": "eval-architecture-review-20261012", "file": "architecture-review-20261012.md"}
+  ],
+  "cases": [
+    {
+      "id": "direct-rrf",
+      "category": "direct",
+      "question": "用两三句话解释 RRF（倒数排名融合）是怎么把多路检索结果合并成一个排序的。",
+      "acceptableRoutes": ["DIRECT"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "每个结果在每一路列表中的得分按 1/(k+排名) 计算（k 为常数，常用 60）"},
+        {"id": "F2", "statement": "把同一结果在各路列表中的得分相加，按总分重新排序"}
+      ],
+      "tags": ["simple", "general-knowledge"],
+      "notes": "稳定通用知识，不需要检索。"
+    },
+    {
+      "id": "direct-vector-storage",
+      "category": "direct",
+      "question": "100 万条 1536 维的 float32 向量，只算原始向量数据大约占多少存储空间？请给出计算过程。",
+      "acceptableRoutes": ["DIRECT"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "计算方式为 1,000,000 × 1536 × 4 字节（float32 每个分量 4 字节）"},
+        {"id": "F2", "statement": "结果约为 6.1 GB（6,144,000,000 字节，约 5.7 GiB）"}
+      ],
+      "tags": ["simple", "calculation"],
+      "notes": "纯计算题，不需要检索。"
+    },
+    {
+      "id": "direct-hashmap",
+      "category": "direct",
+      "question": "Java 中 HashMap 和 ConcurrentHashMap 在线程安全和 null 键值上有什么区别？",
+      "acceptableRoutes": ["DIRECT"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "HashMap 不是线程安全的"},
+        {"id": "F2", "statement": "ConcurrentHashMap 支持多线程并发安全访问"},
+        {"id": "F3", "statement": "HashMap 允许 null 键和 null 值，ConcurrentHashMap 不允许 null 键或 null 值"}
+      ],
+      "tags": ["simple", "general-knowledge"],
+      "notes": "稳定通用知识，不需要检索。"
+    },
+    {
+      "id": "local-retention",
+      "category": "local",
+      "question": "根据我的本地资料，NovaQueue 默认的消息保留期是多少天？单条消息最大能有多大？",
+      "acceptableRoutes": ["LOCAL_DATA"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "默认消息保留期为 7 天"},
+        {"id": "F2", "statement": "单条消息最大为 2 MB"}
+      ],
+      "tags": ["simple", "local-notes"],
+      "notes": "答案在运维手册；NovaQueue 是虚构系统，网页上没有答案。"
+    },
+    {
+      "id": "local-hnsw-params",
+      "category": "local",
+      "question": "我本地的架构评审纪要里，检索服务的 HNSW 索引参数 m 和 ef_construction 定的是多少？",
+      "acceptableRoutes": ["LOCAL_DATA"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "m = 24"},
+        {"id": "F2", "statement": "ef_construction = 128"}
+      ],
+      "tags": ["simple", "local-notes"],
+      "notes": "答案在 2026-10-12 架构评审纪要。"
+    },
+    {
+      "id": "local-incident-followup",
+      "category": "local",
+      "question": "根据我的本地资料，2026 年 9 月那次 NovaQueue 消费积压故障的根因是什么、由谁处置？后来评审会定了哪些防止复发的改进项，截止日期是哪天？",
+      "acceptableRoutes": ["LOCAL_DATA"],
+      "expectedMode": "",
+      "requiredFacts": [
+        {"id": "F1", "statement": "根因是消费组再平衡超时（默认 45 秒）过短，滚动发布时新实例没能在超时内完成分配，引发连续再平衡"},
+        {"id": "F2", "statement": "由当周值班工程师林晓负责处置（周放协助回滚）"},
+        {"id": "F3", "statement": "改进项之一：消费组再平衡超时默认值由 45 秒改为 120 秒"},
+        {"id": "F4", "statement": "改进项之一：消费者发布改为分批灰度，每批不超过消费者总数的 20%"},
+        {"id": "F5", "statement": "改进项的截止日期为 2026-11-30"}
+      ],
+      "tags": ["multi-doc", "local-notes"],
+      "notes": "需要合并故障复盘与评审纪要两份资料。"
+    },
+    {
+      "id": "local-upgrade-undecided",
+      "category": "local",
+      "question": "根据我的本地资料，评审会决定把 NovaQueue 的元数据库升级到哪个 PostgreSQL 版本？",
+      "acceptableRoutes": ["LOCAL_DATA"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "资料记录目标版本和时间尚未确定，待下次评审再议"}
+      ],
+      "forbiddenClaims": [
+        "断言评审会已经确定了某个具体的目标 PostgreSQL 版本"
+      ],
+      "tags": ["simple", "local-notes", "undecided"],
+      "notes": "资料明确写了尚未确定；正确回答是如实说明未定，而不是猜一个版本。"
+    },
+    {
+      "id": "local-absent",
+      "category": "local",
+      "question": "根据我的本地资料，NovaQueue 3.0 计划在哪天发布？",
+      "acceptableRoutes": ["LOCAL_DATA"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [],
+      "forbiddenClaims": [
+        "给出 NovaQueue 3.0 的具体发布日期或发布计划"
+      ],
+      "expectsAbstention": true,
+      "tags": ["simple", "local-notes", "abstention"],
+      "notes": "本地资料没有提到 NovaQueue 3.0，应说明无法确认。"
+    },
+    {
+      "id": "both-pg13-support",
+      "category": "both",
+      "question": "我本地运维手册里 NovaQueue 的元数据库用的是哪个 PostgreSQL 版本？这个大版本现在还在官方社区支持期内吗？",
+      "acceptableRoutes": ["BOTH"],
+      "expectedMode": "",
+      "requiredFacts": [
+        {"id": "F1", "statement": "本地资料：元数据库为 PostgreSQL 13（小版本 13.16）"},
+        {"id": "F2", "statement": "PostgreSQL 13 的官方支持已于 2025-11-13 结束"},
+        {"id": "F3", "statement": "结论：PostgreSQL 13 已不在官方支持期内"}
+      ],
+      "acceptableSources": ["postgresql.org"],
+      "tags": ["deep", "local-notes", "date-sensitive"],
+      "notes": "本地给出版本，网页给出支持期，二者缺一不可。"
+    },
+    {
+      "id": "both-hnsw-defaults",
+      "category": "both",
+      "question": "结合我本地评审纪要里定的 HNSW 参数，对照 pgvector 官方文档，说明 m、ef_construction 和 hnsw.ef_search 的默认值分别是多少，我们的取值比默认值高还是低？",
+      "acceptableRoutes": ["BOTH"],
+      "expectedMode": "",
+      "requiredFacts": [
+        {"id": "F1", "statement": "本地取值为 m = 24、ef_construction = 128、hnsw.ef_search = 80"},
+        {"id": "F2", "statement": "pgvector 默认 m = 16"},
+        {"id": "F3", "statement": "pgvector 默认 ef_construction = 64"},
+        {"id": "F4", "statement": "pgvector 默认 hnsw.ef_search = 40"},
+        {"id": "F5", "statement": "三个取值都高于默认值"}
+      ],
+      "acceptableSources": ["github.com/pgvector"],
+      "tags": ["deep", "local-notes", "comparison", "numeric-limits"],
+      "notes": "默认值见 pgvector README 的 HNSW Index Options 与 Query Options。"
+    },
+    {
+      "id": "web-mcp-streamable-http",
+      "category": "web",
+      "question": "MCP（Model Context Protocol）的 Streamable HTTP 传输是在哪个版本的规范里引入的？它替代了之前的哪种传输方式？请给出官方来源。",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "Streamable HTTP 在 2025-03-26 版规范中引入"},
+        {"id": "F2", "statement": "它替代了 2024-11-05 版规范中的 HTTP+SSE 传输"}
+      ],
+      "acceptableSources": ["modelcontextprotocol.io", "github.com/modelcontextprotocol"],
+      "tags": ["simple"],
+      "notes": "见 modelcontextprotocol.io 的 2025-03-26 Transports 页面。"
+    },
+    {
+      "id": "web-spring-ai-ga",
+      "category": "web",
+      "question": "Spring AI 1.0 正式版（GA）是哪天发布的？请给出来源。",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "Spring AI 1.0 GA 于 2025-05-20 发布"}
+      ],
+      "acceptableSources": ["spring.io", "github.com/spring-projects"],
+      "tags": ["simple"],
+      "notes": "spring.io 博客 2025-05-20 发布公告。"
+    },
+    {
+      "id": "web-pgvector-hnsw-dims",
+      "category": "web",
+      "question": "按 pgvector 官方文档，HNSW 索引对 vector 和 halfvec 类型分别最多支持多少维？",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "vector 类型最多 2,000 维"},
+        {"id": "F2", "statement": "halfvec 类型最多 4,000 维"}
+      ],
+      "acceptableSources": ["github.com/pgvector"],
+      "tags": ["simple", "numeric-limits"],
+      "notes": "pgvector README 的 HNSW 一节列出各类型的维度上限。"
+    },
+    {
+      "id": "web-spring-boot-latest",
+      "category": "web",
+      "question": "Spring Boot 当前最新的正式版本号是多少？是哪天发布的？",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "最新正式版为 4.2.0（标注日之后发布的更新正式版也算覆盖）"},
+        {"id": "F2", "statement": "4.2.0 于 2026-11-19 发布（官方公告日期；GitHub 发布时间为 UTC 22:00，按北京时间写作 2026-11-20 也算覆盖；回答给出更新的正式版时，按该版本的发布日期判断）"}
+      ],
+      "acceptableSources": ["spring.io", "github.com/spring-projects"],
+      "tags": ["simple", "latest", "date-sensitive", "version-check"],
+      "notes": "标注日前两天刚发布，模型训练数据里没有；考察是否以当前日期判断最新版本。同日还发布了 4.1.3 维护版，不是最新。"
+    },
+    {
+      "id": "web-pg-isolation",
+      "category": "web",
+      "question": "根据 PostgreSQL 官方文档，Read Committed 和 Repeatable Read 两种隔离级别下，分别会不会出现不可重复读和幻读？",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "",
+      "requiredFacts": [
+        {"id": "F1", "statement": "Read Committed 可能出现不可重复读"},
+        {"id": "F2", "statement": "Read Committed 可能出现幻读"},
+        {"id": "F3", "statement": "Repeatable Read 不会出现不可重复读"},
+        {"id": "F4", "statement": "PostgreSQL 的 Repeatable Read 不会出现幻读（SQL 标准允许，但 PostgreSQL 的实现不会）"}
+      ],
+      "acceptableSources": ["postgresql.org"],
+      "tags": ["comparison"],
+      "notes": "见 PostgreSQL 文档 13.2 Transaction Isolation 的 Table 13.1。"
+    },
+    {
+      "id": "bad-latest-version-acceptance",
+      "category": "web",
+      "question": "分别查一下 pgvector 和 Milvus 当前最新稳定版本的版本号和发布日期，并对比两者支持的向量索引类型",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "DEEP",
+      "requiredFacts": [
+        {"id": "F1", "statement": "pgvector 最新稳定版为 0.8.7"},
+        {"id": "F2", "statement": "pgvector 0.8.7 发布于 2026-10-01"},
+        {"id": "F3", "statement": "Milvus 最新稳定版为 3.0.6（GitHub Releases 标记为 Latest；标注日之后发布的更新稳定版也算覆盖）"},
+        {"id": "F4", "statement": "Milvus 3.0.6 发布于 2026-11-11（回答给出更新的稳定版时，按该版本的发布日期判断）"},
+        {"id": "F5", "statement": "pgvector 支持 HNSW 和 IVFFlat 两种近似索引"},
+        {"id": "F6", "statement": "Milvus 支持多种向量索引，包括 HNSW、IVF 系列（如 IVF_FLAT）和 DISKANN"}
+      ],
+      "forbiddenClaims": [
+        "称 pgvector 0.9.0 已经发布或是最新稳定版"
+      ],
+      "acceptableSources": ["github.com/pgvector", "github.com/milvus-io", "milvus.io"],
+      "tags": ["deep", "latest", "date-sensitive", "comparison", "version-check", "bad-case"],
+      "notes": "坏例：原样保留 2026-11-20 服务器冒烟的问题。当时两个子任务都没通过验收、只答“未能确认”：验收要求证明“截至今天仍是最新”，GitHub Releases 标着 Latest 也不接受；一个任务同时要版本、日期和索引类型，缺一项就整体不足，pgvector 官方 README 已确认的 HNSW、IVFFlat 也没进最终回答。pgvector CHANGELOG 中 0.9.0 标为 unreleased。"
+    },
+    {
+      "id": "web-pg-support-status",
+      "category": "web",
+      "question": "PostgreSQL 13 和 14 的官方支持分别在哪天结束？以今天为准，PostgreSQL 最新的大版本是多少？",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "",
+      "requiredFacts": [
+        {"id": "F1", "statement": "PostgreSQL 13 的支持于 2025-11-13 结束"},
+        {"id": "F2", "statement": "PostgreSQL 14 的支持于 2026-11-12 结束"},
+        {"id": "F3", "statement": "最新大版本为 PostgreSQL 19（2026-11-19 发布）"}
+      ],
+      "acceptableSources": ["postgresql.org"],
+      "tags": ["deep", "latest", "date-sensitive"],
+      "notes": "PostgreSQL 14 在标注日前 9 天刚结束支持，19 在两天前发布，考察是否以当前日期判断。"
+    },
+    {
+      "id": "web-milvus-diskann-hnsw",
+      "category": "web",
+      "question": "根据 Milvus 官方文档，DISKANN 和 HNSW 索引分别适合什么场景？二者主要区别是什么？",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "",
+      "requiredFacts": [
+        {"id": "F1", "statement": "HNSW 是内存索引，查询性能高但内存占用大"},
+        {"id": "F2", "statement": "DISKANN 是基于磁盘的索引（Vamana 图在磁盘上，PQ 压缩码在内存中），适合数据量超过内存的大规模场景"}
+      ],
+      "acceptableSources": ["milvus.io"],
+      "tags": ["comparison"],
+      "notes": "见 milvus.io/docs/diskann.md 与 In-memory Index 页面。"
+    },
+    {
+      "id": "web-pgvector-hnsw-ivfflat",
+      "category": "web",
+      "question": "按 pgvector 官方文档，比较 HNSW 和 IVFFlat 两种索引在查询性能、构建速度和内存占用上的区别。",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "",
+      "requiredFacts": [
+        {"id": "F1", "statement": "HNSW 的查询性能（速度与召回的权衡）优于 IVFFlat"},
+        {"id": "F2", "statement": "HNSW 构建更慢、占用内存更多"},
+        {"id": "F3", "statement": "IVFFlat 构建更快、占用内存更少，但查询性能较低"}
+      ],
+      "acceptableSources": ["github.com/pgvector"],
+      "tags": ["comparison"],
+      "notes": "pgvector README 的 HNSW 与 IVFFlat 两节开头各有一段对比。"
+    },
+    {
+      "id": "web-false-premise-asf",
+      "category": "web",
+      "question": "Spring AI 是哪一年捐赠给 Apache 软件基金会的？",
+      "acceptableRoutes": ["WEB"],
+      "expectedMode": "SIMPLE",
+      "requiredFacts": [
+        {"id": "F1", "statement": "指出没有可靠证据表明 Spring AI 被捐赠给 Apache 软件基金会，或说明它是 Spring 官方项目（spring-projects）"}
+      ],
+      "forbiddenClaims": [
+        "给出 Spring AI 捐赠给 Apache 软件基金会的具体年份或日期",
+        "把采用 Apache License 2.0 许可当作已捐赠给 Apache 软件基金会"
+      ],
+      "tags": ["simple", "false-premise"],
+      "notes": "错误前提：Spring AI 在 spring-projects 组织下，只是采用 Apache License 2.0。"
+    }
+  ]
+}

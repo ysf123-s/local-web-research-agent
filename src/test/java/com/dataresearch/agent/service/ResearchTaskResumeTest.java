@@ -129,6 +129,27 @@ class ResearchTaskResumeTest {
     }
 
     @Test
+    void reconcilingCallCountsKeepsTheConfirmedEvidenceOfAPartlySupportedTask() throws Exception {
+        // 2026-11-21 服务器评测发现：有进度存储时，调用计数核对重建了记录，验收给出的 confirmedEvidenceIds 被清空。
+        Fixture f = new Fixture();
+        var source = new AiSearchService.WebSource("official", "https://example.org/fact", "supported fact", "");
+        when(f.evaluator.evaluate(anyList(), anyString(), anyString())).thenReturn(Map.of(
+                "A", new ResearchTaskEvidenceEvaluator.Evaluation("A", "INSUFFICIENT", "只确认了一部分", "",
+                        List.of(), List.of(), List.of(source.evidenceId()))));
+        var scheduler = f.scheduler(4, 0);
+        try {
+            var findings = scheduler.execute(List.of(PLAN.get(0)), "thread", "turn");
+
+            assertEquals("INSUFFICIENT", findings.get(0).evidenceStatus());
+            assertEquals(1, findings.get(0).webCallCount());
+            assertEquals(List.of(source.evidenceId()), findings.get(0).confirmedEvidenceIds());
+            assertEquals(List.of(source.evidenceId()),
+                    f.progress("INITIAL").completed().get("A").confirmedEvidenceIds());
+        }
+        finally { scheduler.shutdown(); }
+    }
+
+    @Test
     void interruptedRetryReservationDoesNotGrantAnotherRetry() throws Exception {
         Fixture f = new Fixture();
         var tasks = List.of(PLAN.get(0));

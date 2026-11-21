@@ -47,6 +47,26 @@ class ResearchTaskSchedulerNodeTest {
     }
 
     @Test
+    void confirmedPartOfAnUnresolvedTaskReachesFinalEvidenceWhileTheTaskStaysUnresolved() {
+        var task = new ResearchTask("T1", "latest release and index types", "WEB", List.of(), "version, date, indexes");
+        var indexes = new AiSearchService.WebSource("README", "https://github.com/pgvector/pgvector",
+                "Supported index types are: HNSW, IVFFlat", "");
+        var unrelated = new AiSearchService.WebSource("blog", "https://example.org/blog", "An old 0.8.0 post.", "");
+        var finding = new ResearchFinding(task.id(), task.question(), "WEB", List.of(), task.successCriteria(),
+                "SUCCEEDED", "INSUFFICIENT", "已确认索引类型，缺发布日期", List.of(), "", List.of(indexes, unrelated), "",
+                0, 2, 0, List.of(indexes.evidenceId()));
+        when(scheduler.execute(List.of(task), "thread", "turn")).thenReturn(List.of(finding));
+
+        var updates = node.apply(new OverAllState(Map.of("research_tasks", List.of(task),
+                "thread_id", "thread", "turn_id", "turn")));
+
+        assertEquals(List.of(indexes), updates.get("web_evidence"));
+        assertEquals(0, updates.get("research_tasks_supported"));
+        assertEquals(1, updates.get("research_tasks_unresolved"));
+        assertEquals("COMPLETED_WITH_GAPS", updates.get("research_task_status"));
+    }
+
+    @Test
     void executionFailuresPropagateWhileSupportedFindingsRemainAvailable() {
         for (String status : List.of("FAILED", "PARTIAL")) {
             when(scheduler.execute(tasks, "thread", "turn")).thenReturn(List.of(

@@ -9,6 +9,11 @@ spring:
     init:
       mode: always
       schema-locations: classpath:db/schema.sql
+  http:
+    client:
+      # 只作用于 Spring AI 的模型和向量化客户端；不设读超时，连接静默断开时一次调用会一直等。
+      connect-timeout: 10s
+      read-timeout: 120s
   ai:
     openai:
       chat:
@@ -16,6 +21,8 @@ spring:
         base-url: ${RESEARCH_CHAT_BASE_URL}
         options:
           model: ${RESEARCH_CHAT_MODEL}
+          # 推理模型的推理强度；模型不支持该参数时删掉这一行。
+          reasoning-effort: ${RESEARCH_CHAT_REASONING_EFFORT:low}
       embedding:
         api-key: ${DASHSCOPE_API_KEY}
         base-url: https://dashscope.aliyuncs.com/compatible-mode
@@ -44,6 +51,19 @@ research:
     max-task-retries: 1
     max-tool-calls: 12
     max-llm-attempts: 2
+    # DEEP 子任务执行方式：pipeline 为固定检索流水线；agent 为模型通过 Function Calling 自主检索、换词和读页。
+    task-mode: ${RESEARCH_TASK_MODE:pipeline}
+  agent:
+    # agent 模式下每个子任务最多几轮模型调用、最多读几个网页正文。
+    max-steps: 4
+    max-pages-per-task: 2
+  # MCP 客户端：没有配置客户端时 /mcp 的所有请求返回 401。Key 只写 SHA-256；命令行客户端不带 Origin。
+  # mcp:
+  #   allowed-origins: []
+  #   clients:
+  #     - id: my-client
+  #       key-sha256: <API Key 的 SHA-256 十六进制>
+  #       tools: start_research,get_research_result,search_local_sources
   web-search:
     provider: tavily
     fallback-provider: exa

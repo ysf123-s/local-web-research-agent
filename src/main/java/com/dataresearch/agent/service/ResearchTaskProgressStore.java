@@ -65,6 +65,8 @@ public final class ResearchTaskProgressStore {
             Map<String, Counts> tasks = new LinkedHashMap<>();
             int total = 0;
             for (var row : progressMapper.calls(threadId, turnId)) {
+                // 读取随程序发布的研究技巧不访问外部服务，不占用工具额度。
+                if (TaskToolbox.READ_SKILL.equals(row.toolName())) continue;
                 int count = row.calls();
                 total += count;
                 String id = row.taskId();

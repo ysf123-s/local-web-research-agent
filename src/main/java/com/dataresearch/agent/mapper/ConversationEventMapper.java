@@ -19,6 +19,8 @@ public interface ConversationEventMapper {
                 @Param("eventType") String eventType, @Param("callId") String callId,
                 @Param("payload") String payload);
     List<EventRow> find(@Param("threadId") String threadId, @Param("id") long id);
+    List<TurnEventRow> turnEvents(@Param("threadId") String threadId, @Param("turnId") String turnId,
+                                  @Param("afterId") long afterId, @Param("limit") int limit);
     List<EventRow> latestCompaction(@Param("threadId") String threadId,
                                    @Param("beforeEventId") long beforeEventId,
                                    @Param("currentTurnId") String currentTurnId);
@@ -40,6 +42,7 @@ public interface ConversationEventMapper {
      * @param payload   事件的具体内容，以 JSON 字符串接收
      */
     record EventRow(long id, String turnId, String eventType, String callId, String payload) { }
+    record TurnEventRow(long id, String eventType, String callId, String payload, OffsetDateTime createdAt) { }
     record ThreadRow(String threadId, String title, OffsetDateTime updatedAt, long messageCount,
                      long lastMessageId) { }
     record MessageRow(long id, String turnId, String eventType, String payload,

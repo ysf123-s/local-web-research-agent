@@ -6,6 +6,7 @@ import { HistoryIcon, PlusIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import { Thread } from "@/components/thread.aui";
 import { SourceIndexer } from "@/components/source-indexer";
 import { ChatHistory } from "@/components/chat-history";
+import { ResearchActivity } from "@/components/research-activity";
 import { Button } from "@/components/ui/button";
 import { researchApi } from "@/lib/research-api";
 import { ResearchSession, type ChatMessage } from "@/lib/research-session";
@@ -92,8 +93,9 @@ export function Assistant() {
           </div>
           {state.error && <p className="mt-1 text-destructive" role="alert">{state.error}</p>}
         </div>
+        {state.events.length > 0 && <div className="border-b px-4 py-2 sm:px-6"><ResearchActivity events={state.events} status={state.status} running={state.running} streaming={state.streaming} /></div>}
         <div className="min-h-0 flex-1"><Thread key={state.threadId} canLoadOlder={!!state.messagesNextBeforeId} loadingHistory={state.messagesLoading} historyDisabled={state.running} onLoadOlder={() => void session.loadOlder()} /></div>
-        <footer className="px-4 pb-2 text-center text-xs text-muted-foreground">回答在研究结束后显示。历史会话保存在本地服务数据库，可从侧栏重新打开。</footer>
+        <footer className="px-4 pb-2 text-center text-xs text-muted-foreground">执行步骤实时显示，回答在研究结束后显示。历史会话保存在本地服务数据库，可从侧栏重新打开。</footer>
           </section>
         </div>
       </main>

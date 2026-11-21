@@ -1,0 +1,10 @@
+{
+  "frozenOn": "2026-11-21",
+  "note": "运行前冻结。SHA-256 按 UTF-8、去 BOM、换行统一为 LF 计算；改题或改资料后必须重新冻结并说明原因，已有结果不能与新题集直接比较。",
+  "sha256": {
+    "cases.json": "f16ddb458c4b878e4ce96e68ce1c4db631bbb52c2f4eb09fae0bbd098ebf74ec",
+    "corpus/architecture-review-20261012.md": "b7e5308a024900b9a397b125a5cc61be8a4f5d34e3c26853367e38badc50f163",
+    "corpus/incident-20260914.md": "a4207666ffc48e80c53ee069f82d6410544cd3f21a59782f361300d60555f30e",
+    "corpus/novaqueue-ops-manual.md": "52f2cb6fdd3b4f3c2dc659f10272c28123471bc022806eacdd8ffef94124ad37"
+  }
+}

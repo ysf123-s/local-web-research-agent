@@ -27,7 +27,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Service
 public final class ResearchTaskScheduler {
 
-    private static final String TOOL_BUDGET_EXHAUSTED = "本轮工具调用预算已用尽";
+    static final String TOOL_BUDGET_EXHAUSTED = "本轮工具调用预算已用尽";
+    static final String MODE_PIPELINE = "pipeline";
+    static final String MODE_AGENT = "agent";
 
     private final HybridRetrievalService retrievalService;
     private final AiSearchService aiSearchService;
@@ -41,6 +43,9 @@ public final class ResearchTaskScheduler {
     private final int maxToolCalls;
     private final ResearchTaskProgressStore progressStore;
     private final ResearchStopStore stopStore;
+    // agent 模式下由模型通过工具调用自主检索；为空时始终使用固定流水线。
+    private final TaskAgentLoop taskAgent;
+    private final boolean agentMode;
 
     /** 保留原有构造方法，方便单元测试和简单调用方使用。 */
     public ResearchTaskScheduler(
@@ -105,7 +110,6 @@ public final class ResearchTaskScheduler {
                 maxConcurrency, maxTaskRetries, maxToolCalls, sourceCheckService, progressStore, null);
     }
 
-    @Autowired
     public ResearchTaskScheduler(
             HybridRetrievalService retrievalService, AiSearchService aiSearchService,
             ResearchTaskQueryBuilder queryBuilder, ConversationEventStore eventStore,
@@ -115,6 +119,29 @@ public final class ResearchTaskScheduler {
             @Value("${research.execution.max-tool-calls:12}") int maxToolCalls,
             WebSourceCheckService sourceCheckService, ResearchTaskProgressStore progressStore,
             ResearchStopStore stopStore) {
+        this(retrievalService, aiSearchService, queryBuilder, eventStore, evidenceEvaluator,
+                maxConcurrency, maxTaskRetries, maxToolCalls, sourceCheckService, progressStore, stopStore,
+                null, MODE_PIPELINE);
+    }
+
+    @Autowired
+    public ResearchTaskScheduler(
+            HybridRetrievalService retrievalService, AiSearchService aiSearchService,
+            ResearchTaskQueryBuilder queryBuilder, ConversationEventStore eventStore,
+            ResearchTaskEvidenceEvaluator evidenceEvaluator,
+            @Value("${research.execution.max-concurrency:3}") int maxConcurrency,
+            @Value("${research.execution.max-task-retries:1}") int maxTaskRetries,
+            @Value("${research.execution.max-tool-calls:12}") int maxToolCalls,
+            WebSourceCheckService sourceCheckService, ResearchTaskProgressStore progressStore,
+            ResearchStopStore stopStore, TaskAgentLoop taskAgent,
+            @Value("${research.execution.task-mode:pipeline}") String taskMode) {
+        String mode = taskMode == null ? "" : taskMode.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!MODE_PIPELINE.equals(mode) && !MODE_AGENT.equals(mode)) {
+            throw new IllegalArgumentException("task-mode 只能是 pipeline 或 agent: " + taskMode);
+        }
+        if (MODE_AGENT.equals(mode) && taskAgent == null) {
+            throw new IllegalArgumentException("task-mode=agent 需要提供 TaskAgentLoop");
+        }
         if (maxConcurrency < 1) {
             throw new IllegalArgumentException("max-concurrency 必须大于 0");
         }
@@ -134,6 +161,8 @@ public final class ResearchTaskScheduler {
         this.maxToolCalls = maxToolCalls;
         this.progressStore = progressStore;
         this.stopStore = stopStore;
+        this.taskAgent = taskAgent;
+        this.agentMode = MODE_AGENT.equals(mode);
         this.executor = Executors.newFixedThreadPool(maxConcurrency, runnable -> {
             Thread thread = new Thread(runnable, "research-task-worker");
             thread.setDaemon(true);
@@ -194,8 +223,8 @@ public final class ResearchTaskScheduler {
             // 拿到资料后，再判断它们是否满足各任务的成功条件。初审
             Map<String, ResearchTaskEvidenceEvaluator.Evaluation> evaluations =
                     evaluateWave(waveResults.values(), threadId, turnId);
-            // 网络爬虫，去搜索网页原文
-            Map<String, ResearchFinding> checkedWave = checkSources(
+            // 网络爬虫，去搜索网页原文；agent 模式已在工具循环里按需读页，这里只做验收。
+            Map<String, ResearchFinding> checkedWave = agentMode ? waveResults : checkSources(
                     waveResults, evaluations, threadId, turnId, toolCallBudget, progress, "INITIAL");
 
             if (checkedWave != waveResults) {
@@ -217,7 +246,8 @@ public final class ResearchTaskScheduler {
                 String taskId = task.id().trim();
                 ResearchTaskEvidenceEvaluator.Evaluation evaluation = evaluations.get(taskId);
                 ResearchFinding finding = assessed.get(taskId);
-                if (progress.retryLimit() > 0 && !progress.retriesStarted().contains(taskId)
+                // agent 模式的换词补查已在循环内完成，不再追加外层重试。
+                if (!agentMode && progress.retryLimit() > 0 && !progress.retriesStarted().contains(taskId)
                         && shouldRetry(task, finding, evaluation, initialQueries.get(taskId))) {
                     retryTasks.put(taskId, task);
                     String retryQuery = finding.status().equals("FAILED")
@@ -331,7 +361,9 @@ public final class ResearchTaskScheduler {
                 queryByTask.put(taskId, query);
                 checkStop(threadId, turnId);
                 // rag和web
-                return executeTask(task, query, threadId, turnId, toolCallBudget, callCounts);
+                return agentMode
+                        ? taskAgent.run(task, query, threadId, turnId, toolCallBudget, callCounts)
+                        : executeTask(task, query, threadId, turnId, toolCallBudget, callCounts);
             });
             executions.put(taskId, new TaskExecution(future, callCounts));
         }
@@ -789,7 +821,14 @@ public final class ResearchTaskScheduler {
         String reason = evaluation.reason() == null || evaluation.reason().isBlank()
                 ? "证据评估模型没有说明原因"
                 : evaluation.reason().trim();
-        return finding.withEvidenceAssessment(status, reason);
+        if ("SUPPORTED".equals(status)) return finding.withEvidenceAssessment(status, reason);
+        // 只保留本任务自己的可读资料；借用其他任务的资料须经 webEvidenceIdsToUse 并入后才算。
+        java.util.Set<String> own = new java.util.HashSet<>();
+        finding.webEvidence().stream().filter(java.util.Objects::nonNull)
+                .filter(AiSearchService.WebSource::hasEvidence).forEach(source -> own.add(source.evidenceId()));
+        finding.localEvidence().stream().filter(java.util.Objects::nonNull).forEach(hit -> own.add(hit.id()));
+        return finding.withEvidenceAssessment(status, reason,
+                evaluation.confirmedEvidenceIds().stream().filter(own::contains).toList());
     }
 
     // 验证子任务的是否是null，是否符合基本的规范
@@ -839,37 +878,37 @@ public final class ResearchTaskScheduler {
     private record TaskExecution(Future<ResearchFinding> future, TaskCallCounts callCounts) {
     }
 
-    private static final class TaskCallCounts {
+    static final class TaskCallCounts {
         private final AtomicInteger local = new AtomicInteger();
         private final AtomicInteger web = new AtomicInteger();
 
-        private void record(boolean webCall) {
+        void record(boolean webCall) {
             (webCall ? web : local).incrementAndGet();
         }
 
-        private int local() {
+        int local() {
             return local.get();
         }
 
-        private int web() {
+        int web() {
             return web.get();
         }
 
-        private int total() {
+        int total() {
             return local() + web();
         }
     }
 
-    private static final class ToolCallBudget {
+    static final class ToolCallBudget {
         private final int maximum;
         private final AtomicInteger used;
 
-        private ToolCallBudget(int maximum, int alreadyUsed) {
+        ToolCallBudget(int maximum, int alreadyUsed) {
             this.maximum = maximum;
             this.used = new AtomicInteger(Math.max(0, alreadyUsed));
         }
 
-        private boolean tryAcquire() {
+        boolean tryAcquire() {
             while (true) {
                 int current = used.get();
                 if (current >= maximum) {
@@ -881,8 +920,12 @@ public final class ResearchTaskScheduler {
             }
         }
 
-        private void release() {
+        void release() {
             used.updateAndGet(value -> Math.max(0, value - 1));
+        }
+
+        int remaining() {
+            return Math.max(0, maximum - used.get());
         }
     }
 
@@ -977,7 +1020,7 @@ public final class ResearchTaskScheduler {
             for (ResearchTask task : ready) results.put(task.id().trim(), progress.raw().get(task.id().trim()));
             Map<String, ResearchTaskEvidenceEvaluator.Evaluation> evaluations =
                     evaluateWave(results.values(), threadId, turnId);
-            Map<String, ResearchFinding> checkedResults = checkSources(
+            Map<String, ResearchFinding> checkedResults = agentMode ? results : checkSources(
                     results, evaluations, threadId, turnId, toolCallBudget, progress, "REPAIR");
             if (checkedResults != results) {
                 results = checkedResults;
@@ -1028,10 +1071,7 @@ public final class ResearchTaskScheduler {
         if (progressStore == null) return finding;
         var calls = progressStore.calls(threadId, turnId).tasks().get(finding.taskId());
         if (calls == null) return finding;
-        return new ResearchFinding(finding.taskId(), finding.question(), finding.source(), finding.dependsOn(),
-                finding.successCriteria(), finding.status(), finding.evidenceStatus(), finding.evidenceGap(),
-                finding.localEvidence(), finding.webAnswer(), finding.webEvidence(), finding.error(),
-                calls.local(), calls.web(), calls.pages());
+        return finding.withCallCounts(calls.local(), calls.web(), calls.pages());
     }
 
     // 判断返工申请的条件的真实性，返回的是有问题的子任务
@@ -1086,7 +1126,20 @@ public final class ResearchTaskScheduler {
             String error,                                   // 报错日志
             int localCallCount,                             // 本地检索调用次数
             int webCallCount,                               // 联网搜索调用次数
-            int sourceCheckCallCount) {                     // 网页正文深度爬取次数
+            int sourceCheckCallCount,                       // 网页正文深度爬取次数
+            // 未通过验收时，验收确认了部分事实的资料编号；这些资料进入最终回答，缺口仍作为未解决项。
+            List<String> confirmedEvidenceIds) {
+
+        public ResearchFinding(
+                String taskId, String question, String source, List<String> dependsOn,
+                String successCriteria, String status, String evidenceStatus, String evidenceGap,
+                List<HybridRetrievalService.RetrievalHit> localEvidence, String webAnswer,
+                List<AiSearchService.WebSource> webEvidence, String error,
+                int localCallCount, int webCallCount, int sourceCheckCallCount) {
+            this(taskId, question, source, dependsOn, successCriteria, status, evidenceStatus,
+                    evidenceGap, localEvidence, webAnswer, webEvidence, error,
+                    localCallCount, webCallCount, sourceCheckCallCount, List.of());
+        }
 
         public ResearchFinding(
                 String taskId, String question, String source, List<String> dependsOn,
@@ -1128,13 +1181,28 @@ public final class ResearchTaskScheduler {
             localCallCount = Math.max(0, localCallCount);
             webCallCount = Math.max(0, webCallCount);
             sourceCheckCallCount = Math.max(0, sourceCheckCallCount);
+            // 旧保存点没有这个字段，按空处理。
+            confirmedEvidenceIds = confirmedEvidenceIds == null ? List.of()
+                    : confirmedEvidenceIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
         }
 
         public ResearchFinding withEvidenceAssessment(String status, String reason) {
+            return withEvidenceAssessment(status, reason, List.of());
+        }
+
+        /** 只改调用计数，验收结果（含 confirmedEvidenceIds）原样保留；验收之后重建记录必须走这里。 */
+        public ResearchFinding withCallCounts(int local, int web, int pages) {
+            return new ResearchFinding(
+                    taskId, question, source, dependsOn, successCriteria,
+                    status, evidenceStatus, evidenceGap, localEvidence, webAnswer, webEvidence, error,
+                    local, web, pages, confirmedEvidenceIds);
+        }
+
+        public ResearchFinding withEvidenceAssessment(String status, String reason, List<String> confirmedIds) {
             return new ResearchFinding(
                     taskId, question, source, dependsOn, successCriteria,
                     this.status, status, reason, localEvidence, webAnswer, webEvidence, error,
-                    localCallCount, webCallCount, sourceCheckCallCount);
+                    localCallCount, webCallCount, sourceCheckCallCount, confirmedIds);
         }
 
         private static int inferredCallCount(String source, String status, boolean web) {

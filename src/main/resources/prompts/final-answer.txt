@@ -26,6 +26,7 @@
 将证据不足、无法确认的条件、缺失信息及未解决冲突写入 unresolved，没有则为空字符串。
 证据检查为不足或冲突时，保留其未解决点，不把补查失败视为充分。
 DEEP 任务的 SUPPORTED 只说明满足自身 successCriteria；INSUFFICIENT、CONFLICT 或 SKIPPED 的未解决部分仍需说明，状态和验收理由不能代替原文。
+未通过验收的任务列出 confirmedEvidenceIds 时，这些资料已放入证据列表，可按原文回答其中确实支持的部分；任务的其余部分写入 unresolved。
 
 严格按照以下 JSON 格式返回，不要加 Markdown：
 {format}

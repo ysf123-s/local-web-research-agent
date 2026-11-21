@@ -16,6 +16,47 @@ export type ResearchResponse = {
   result?: ResearchResponse;
 };
 
+/** 后端推送的一条事件摘要（/research/events 的 event 消息），只含步骤、参数和结果摘要。 */
+export type ResearchEvent = {
+  id: number;
+  type: "USER_MESSAGE" | "ASSISTANT_MESSAGE" | "TOOL_CALL" | "TOOL_RESULT" | "LLM_CALL" | "LLM_RESULT" | "COMPACTION";
+  callId?: string;
+  at?: string;
+  tool?: string;
+  taskId?: string;
+  query?: string;
+  url?: string;
+  name?: string;
+  mode?: string;
+  success?: boolean;
+  kind?: "search" | "page" | "local" | "skill" | "error" | "other";
+  provider?: string;
+  count?: number;
+  fallbackReason?: string;
+  sources?: { title?: string; url?: string }[];
+  titles?: string[];
+  fetchStatus?: string;
+  fetchedBy?: string;
+  fetchError?: string;
+  channelErrors?: string;
+  chars?: number;
+  error?: string;
+  stage?: string;
+  attempt?: number;
+  outcome?: string;
+  durationMillis?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  node?: string;
+};
+
+export type EventHandlers = {
+  onEvent: (event: ResearchEvent) => void;
+  onProgress: (progress: ResearchResponse) => void;
+  onEnd: (progress: ResearchResponse) => void;
+  onError: () => void;
+};
+export type EventStream = { close: () => void };
 export type VectorIndexResponse = {
   sourceId: string;
   chunkCount: number;
@@ -48,6 +89,8 @@ export interface ResearchApi {
   resume(threadId: string, turnId: string): Promise<ResearchResponse>;
   threads(beforeId?: string): Promise<ThreadPage>;
   messages(threadId: string, beforeId?: string): Promise<MessagePage>;
+  /** 订阅一轮的进度推送；不提供时只靠状态轮询。 */
+  events?(threadId: string, turnId: string, handlers: EventHandlers): EventStream;
 }
 
 async function request(
@@ -76,7 +119,37 @@ export const researchApi: ResearchApi = {
   resume: (threadId, turnId) => request("resume", { threadId, turnId }, "POST"),
   threads: (beforeId) => historyRequest("threads", beforeId ? { beforeId } : {}),
   messages: (threadId, beforeId) => historyRequest("messages", { threadId, ...(beforeId ? { beforeId } : {}) }),
+  events: (threadId, turnId, handlers) => openEvents(threadId, turnId, handlers),
 };
+
+/**
+ * 用浏览器 EventSource 订阅进度。断线时浏览器自动重连并带上 Last-Event-ID，后端从断点继续推送；
+ * 收到 end 后主动关闭，避免浏览器把正常结束当成断线反复重连。
+ */
+function openEvents(threadId: string, turnId: string, handlers: EventHandlers): EventStream {
+  if (typeof EventSource === "undefined") {
+    handlers.onError();
+    return { close: () => {} };
+  }
+  const source = new EventSource(`/api/research/events?${new URLSearchParams({ threadId, turnId })}`);
+  const parse = (message: MessageEvent): unknown => {
+    try { return JSON.parse(message.data); } catch { return null; }
+  };
+  source.addEventListener("event", (message) => {
+    const data = parse(message) as ResearchEvent | null;
+    if (data && typeof data.id === "number" && typeof data.type === "string") handlers.onEvent(data);
+  });
+  source.addEventListener("progress", (message) => {
+    const data = parse(message) as ResearchResponse | null;
+    if (data && typeof data.turn_id === "string") handlers.onProgress(data);
+  });
+  source.addEventListener("end", (message) => {
+    source.close();
+    handlers.onEnd((parse(message) as ResearchResponse | null) ?? { thread_id: threadId, turn_id: turnId });
+  });
+  source.onerror = () => handlers.onError();
+  return { close: () => source.close() };
+}
 
 function historyRequest(action: "threads", params: Record<string, string>): Promise<ThreadPage>;
 function historyRequest(action: "messages", params: Record<string, string>): Promise<MessagePage>;

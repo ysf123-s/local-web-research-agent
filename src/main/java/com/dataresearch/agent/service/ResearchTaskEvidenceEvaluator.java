@@ -136,18 +136,22 @@ public final class ResearchTaskEvidenceEvaluator {
         List<Map<String, Object>> tasks = new ArrayList<>();
         Map<String, String> candidateUrls = new LinkedHashMap<>();
         Set<String> availableEvidenceIds = new LinkedHashSet<>();
+        Map<String, Set<String>> localIds = new LinkedHashMap<>();
         for (ResearchTaskScheduler.ResearchFinding finding : findings) {
             Map<String, Object> task = new LinkedHashMap<>();
             task.put("taskId", text(finding.taskId()));
             task.put("question", text(finding.question()));
             task.put("successCriteria", text(finding.successCriteria()));
             task.put("source", text(finding.source()));
-            task.put("localEvidence", finding.localEvidence().stream()
+            List<HybridRetrievalService.RetrievalHit> selectedLocal = finding.localEvidence().stream()
                     .limit(MAX_LOCAL_EVIDENCE)
                     .filter(java.util.Objects::nonNull)
-                    .map(this::renderLocalEvidence)
-                    .toList());
+                    .toList();
+            task.put("localEvidence", selectedLocal.stream().map(this::renderLocalEvidence).toList());
+            localIds.put(text(finding.taskId()).trim(), selectedLocal.stream().map(hit -> text(hit.id()))
+                    .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)));
             task.put("sourceCheckRoundUsed", finding.sourceCheckCallCount() > 0);
+            // agent 模式下，执行器在结束说明中点名的资料已排在任务内最前，这里按原顺序选取。
             List<AiSearchService.WebSource> selectedWeb = finding.webEvidence().stream()
                     .filter(java.util.Objects::nonNull)
                     // 优先使用已抓取的正文；稳定排序保留各组内部的原有顺序。
@@ -165,12 +169,14 @@ public final class ResearchTaskEvidenceEvaluator {
             tasks.add(task);
         }
         return new EvaluationInput(List.copyOf(tasks), java.util.Collections.unmodifiableMap(candidateUrls),
-                java.util.Collections.unmodifiableSet(availableEvidenceIds));
+                java.util.Collections.unmodifiableSet(availableEvidenceIds),
+                java.util.Collections.unmodifiableMap(localIds));
     }
 
-    /** 项目内部的输入快照：模型看到的任务、可补读 URL 和可引用编号来自同一次选取。 */
+    /** 项目内部的输入快照：模型看到的任务、可补读 URL、可引用编号和各任务展示的本地编号来自同一次选取。 */
     private record EvaluationInput(List<Map<String, Object>> tasks,
-            Map<String, String> candidateUrls, Set<String> availableEvidenceIds) { }
+            Map<String, String> candidateUrls, Set<String> availableEvidenceIds,
+            Map<String, Set<String>> localIds) { }
 
     private Map<String, String> renderLocalEvidence(HybridRetrievalService.RetrievalHit hit) {
         Map<String, String> evidence = new LinkedHashMap<>();
@@ -249,6 +255,18 @@ public final class ResearchTaskEvidenceEvaluator {
                             + "，可选 evidenceId=" + json(availableEvidenceIds));
                 }
             }
+            if (!"SUPPORTED".equals(status)) {
+                Set<String> local = input.localIds().getOrDefault(taskId, Set.of());
+                boolean localOnly = "LOCAL_DATA".equals(finding.source());
+                for (String id : evaluation.confirmedEvidenceIds()) {
+                    if (!local.contains(id) && (localOnly || !availableEvidenceIds.contains(id))) {
+                        throw new InvalidEvaluationException("taskId=" + taskId
+                                + "：confirmedEvidenceIds 中的编号不在本任务可见的可读资料中，编号=" + json(id)
+                                + "，可选本地 id=" + json(local)
+                                + (localOnly ? "" : "，可选 evidenceId=" + json(availableEvidenceIds)));
+                    }
+                }
+            }
         }
         if (!actual.equals(expected)) {
             throw new InvalidEvaluationException("证据评估没有覆盖本批次全部任务");
@@ -291,8 +309,16 @@ public final class ResearchTaskEvidenceEvaluator {
     public record EvaluationBatch(List<Evaluation> evaluations) {
     }
 
+    /**
+     * confirmedEvidenceIds：未通过验收时，直接确认了本任务部分事实的资料编号（网页 evidenceId 或本地 id），
+     * 由调度节点放入最终回答的证据；SUPPORTED 时忽略。
+     */
     public record Evaluation(String taskId, String status, String reason, String followUpQuery,
-            List<String> sourceUrlsToCheck, List<String> webEvidenceIdsToUse) {
+            List<String> sourceUrlsToCheck, List<String> webEvidenceIdsToUse, List<String> confirmedEvidenceIds) {
+        public Evaluation(String taskId, String status, String reason, String followUpQuery,
+                List<String> sourceUrlsToCheck, List<String> webEvidenceIdsToUse) {
+            this(taskId, status, reason, followUpQuery, sourceUrlsToCheck, webEvidenceIdsToUse, List.of());
+        }
         public Evaluation(String taskId, String status, String reason, String followUpQuery,
                 List<String> sourceUrlsToCheck) {
             this(taskId, status, reason, followUpQuery, sourceUrlsToCheck, List.of());
@@ -306,6 +332,9 @@ public final class ResearchTaskEvidenceEvaluator {
             sourceUrlsToCheck = sourceUrlsToCheck == null ? List.of() : List.copyOf(sourceUrlsToCheck);
             webEvidenceIdsToUse = webEvidenceIdsToUse == null ? List.of()
                     : webEvidenceIdsToUse.stream().map(String::trim).distinct().toList();
+            confirmedEvidenceIds = confirmedEvidenceIds == null ? List.of()
+                    : confirmedEvidenceIds.stream().filter(java.util.Objects::nonNull).map(String::trim)
+                            .filter(id -> !id.isEmpty()).distinct().toList();
         }
     }
 

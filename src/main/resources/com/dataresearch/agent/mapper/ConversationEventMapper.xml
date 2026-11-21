@@ -13,6 +13,16 @@
         </constructor>
     </resultMap>
 
+    <!-- 推送进度时读取的事件字段，带写入时间。 -->
+    <resultMap id="turnEventRow" type="com.dataresearch.agent.mapper.ConversationEventMapper$TurnEventRow">
+        <constructor>
+            <arg column="id" javaType="_long" />
+            <arg column="event_type" javaType="string" />
+            <arg column="call_id" javaType="string" />
+            <arg column="payload" javaType="string" />
+            <arg column="created_at" javaType="java.time.OffsetDateTime" />
+        </constructor>
+    </resultMap>
     <!-- 会话列表的字段映射。 -->
     <resultMap id="threadRow" type="com.dataresearch.agent.mapper.ConversationEventMapper$ThreadRow">
         <constructor>
@@ -57,6 +67,16 @@
         ORDER BY id
     </select>
 
+    <!-- 推送进度：按编号顺序读取某一轮在游标之后的事件，编号就是断线续传的位置。 -->
+    <select id="turnEvents" resultMap="turnEventRow" useCache="false">
+        SELECT id, event_type, call_id, payload::text AS payload, created_at
+        FROM conversation_event
+        WHERE thread_id = #{threadId}
+          AND turn_id = #{turnId}
+          AND id &gt; #{afterId}
+        ORDER BY id
+        LIMIT #{limit}
+    </select>
     <!-- 按事件编号读取原始记录。 -->
     <select id="find" resultMap="eventRow" useCache="false">
         SELECT id, turn_id, event_type, call_id, payload::text AS payload

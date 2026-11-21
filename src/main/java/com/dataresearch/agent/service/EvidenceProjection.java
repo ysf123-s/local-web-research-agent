@@ -113,7 +113,8 @@ public final class EvidenceProjection {
                     "status", finding.status(),
                     "evidenceStatus", finding.evidenceStatus(),
                     "evidenceGap", finding.evidenceGap(),
-                    "error", finding.error()));
+                    "error", finding.error(),
+                    "confirmedEvidenceIds", String.join(", ", finding.confirmedEvidenceIds())));
         }
         return result;
     }

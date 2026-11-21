@@ -103,6 +103,15 @@ public final class ResearchTaskSchedulerNode implements NodeAction {
             }
             else {
                 unresolvedFindings.add(finding);
+                // 验收确认了部分事实的资料也进入回答证据，让已确认的部分能被引用；缺口仍按未解决项说明。
+                java.util.Set<String> confirmed = new java.util.HashSet<>(finding.confirmedEvidenceIds());
+                if (!confirmed.isEmpty()) {
+                    localEvidence.addAll(finding.localEvidence().stream()
+                            .filter(hit -> confirmed.contains(hit.id())).toList());
+                    webEvidence.addAll(finding.webEvidence().stream()
+                            .filter(AiSearchService.WebSource::hasEvidence)
+                            .filter(source -> confirmed.contains(source.evidenceId())).toList());
+                }
             }
             if (!finding.error().isBlank()) {
                 errors.add(finding.taskId() + ": " + finding.error());
