@@ -32,7 +32,7 @@ public final class TaskToolbox {
     static final String TRIGGER_REQUIRED = "required_channel";
 
     private static final int FRAGMENT_CHARS = 600;
-    private static final int PAGE_CHARS = 2400;
+    private static final int PAGE_CHARS = WebPageFetcher.MAX_EVIDENCE_CHARS;
 
     private enum Channel { LOCAL, WEB, PAGE }
 

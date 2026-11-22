@@ -1,3 +1,9 @@
+# 发布验证（2026-11-22，第二批）
+
+- 在发布副本（环境变量配置模板）中执行 `mvn -o -q test`：520 项，0 失败，26 项因未提供真实 PostgreSQL 或外部 API 开关而跳过；`mvn -o -q package -DskipTests`：通过。前端未改动。
+- 服务器验证（同一代码版本，网页搜索 Exa 为主）：Spring Boot 最新版冒烟答出 4.2.0、2026-11-19；端到端评测与上一版本紧挨着跑，36/40 对 34/40，见 `docs/evaluation/agent/README.md`。
+- Gitleaks 对暂存文件扫描：Gitleaks 8.30.1，0 项发现；已知本机凭据与 MCP Key 逐值检查：0 项命中；无服务器地址。
+
 # 发布验证（2026-11-22）
 
 - 在发布副本（环境变量配置模板）中执行 `mvn -o -q test`：508 项，0 失败，26 项因未提供真实 PostgreSQL 或外部 API 开关而跳过；`mvn -o -q package -DskipTests`：通过。前端未改动。

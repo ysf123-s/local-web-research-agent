@@ -270,6 +270,132 @@ class WebPageFetcherTest {
     }
 
     @Test
+    void definitionListBecomesOneLabelledBlock() {
+        // PGXN 的发布信息写在 dt/dd 里：版本、日期、状态都是短文字，原来只看 p/li/h/tr 时整块丢失。
+        String html = """
+                <html><body><main>
+                  <h1>vector</h1>
+                  <dl>
+                    <dt>This Release</dt><dd><span>vector</span> <span>0.8.7</span></dd>
+                    <dt>Date</dt><dd><time datetime="2026-10-01T17:27:45Z">2026-10-01</time></dd>
+                    <dt>Status</dt><dd>Stable</dd>
+                  </dl>
+                  <p>You can also install it with Docker, Homebrew, PGXN, APT, Yum, pkg, APK, or conda-forge.</p>
+                </main></body></html>
+                """;
+
+        String evidence = WebPageFetcher.extractEvidence(Jsoup.parse(html),
+                "pgvector latest stable release version release date");
+
+        assertTrue(evidence.contains("This Release: vector 0.8.7 | Date: 2026-10-01 | Status: Stable"), evidence);
+    }
+
+    @Test
+    void shortListAfterLabelIsKeptWithItsLabelButNavigationListsAreNot() {
+        String html = """
+                <html><body><main>
+                  <p>Supported index types are:</p>
+                  <ul><li><a href="#hnsw">HNSW</a></li><li><a href="#ivfflat">IVFFlat</a></li></ul>
+                  <h2>Resources</h2>
+                  <ul><li><a href="/docs">Docs</a></li><li><a href="/blog">Blog</a></li></ul>
+                </main></body></html>
+                """;
+
+        String evidence = WebPageFetcher.extractEvidence(Jsoup.parse(html), "pgvector index types HNSW IVFFlat docs");
+
+        assertTrue(evidence.contains("Supported index types are: HNSW; IVFFlat"), evidence);
+        assertFalse(evidence.contains("Supported index types are:\n"), evidence);
+        assertFalse(evidence.contains("Resources:"), evidence);
+    }
+
+    @Test
+    void timeWithoutYearGetsTheDateFromItsDatetime() {
+        // GitHub 发布页显示“19 Nov 22:00”，年份只在 datetime 属性里。
+        String html = """
+                <html><body><main>
+                  <p>spring-builds released this <relative-time datetime="2026-11-19T22:00:24Z">19 Nov 22:00</relative-time> as v4.2.0</p>
+                  <p>Published on <time datetime="2026-11-19">November 19, 2026</time> for the Spring Boot release.</p>
+                </main></body></html>
+                """;
+
+        String evidence = WebPageFetcher.extractEvidence(Jsoup.parse(html), "Spring Boot v4.2.0 released");
+
+        assertTrue(evidence.contains("19 Nov 22:00 (2026-11-19)"), evidence);
+        assertTrue(evidence.contains("November 19, 2026 for"), evidence);
+    }
+
+    @Test
+    void snippetLinesRecoverTableRowsTheQueryTermsMiss() {
+        // 2026-11-21 评测：问“最新大版本”时查询词里没有 19，读页后只剩 13、14 两行，搜索片段里的 19 行被丢掉。
+        String html = """
+                <html><body><main>
+                  <p>The PostgreSQL Global Development Group supports a major version for 5 years after its initial release.</p>
+                  <table>
+                    <tr><th>Version</th><th>Current minor</th><th>Supported</th><th>First Release</th><th>Final Release</th></tr>
+                    <tr><td>19</td><td>19.0</td><td>Yes</td><td>November 19, 2026</td><td>November 19, 2031</td></tr>
+                    <tr><td>18</td><td>18.7</td><td>Yes</td><td>September 25, 2025</td><td>November 14, 2030</td></tr>
+                    <tr><td>14</td><td>14.25</td><td>No</td><td>September 30, 2021</td><td>November 12, 2026</td></tr>
+                    <tr><td>13</td><td>13.23</td><td>No</td><td>September 24, 2020</td><td>November 13, 2025</td></tr>
+                  </table>
+                </main></body></html>
+                """;
+        String query = "PostgreSQL 13 和 PostgreSQL 14 官方支持结束日期，以及 PostgreSQL 最新的大版本";
+        String snippet = "## Releases\n\n| Version | Current minor | Supported | First Release | Final Release |\n| --- | --- | --- | --- | --- |\n"
+                + "| 19 | 19.0 | Yes | November 19, 2026 | November 19, 2031 |";
+
+        String withoutSnippet = WebPageFetcher.extractEvidence(Jsoup.parse(html), query);
+        String withSnippet = WebPageFetcher.extractEvidence(Jsoup.parse(html), query, snippet);
+
+        assertFalse(withoutSnippet.contains("Version: 19 |"), withoutSnippet);
+        assertTrue(withSnippet.contains("Version: 19 | Current minor: 19.0 | Supported: Yes | First Release: November 19, 2026"), withSnippet);
+        assertTrue(withSnippet.contains("Version: 13 |") && withSnippet.contains("Version: 14 |"), withSnippet);
+        assertTrue(withSnippet.length() <= WebPageFetcher.MAX_EVIDENCE_CHARS, withSnippet);
+    }
+
+    @Test
+    void snippetLineOutsideBlocksIsKeptOnlyWhenItIsOnThePage() {
+        // spring.io 的发布日期在 div 里，不属于任何段落元素；片段里网页上没有的内容（可能已过时）不补充。
+        String html = """
+                <html><body><article>
+                  <h1>Spring Boot 4.2.0 available now</h1>
+                  <div>Releases | Moritz Halbritter | November 19, 2026 | 1 min read</div>
+                  <p>On behalf of the team, I'm happy to announce that Spring Boot 4.2.0 has been released and is now available from Maven Central.</p>
+                </article></body></html>
+                """;
+        String snippet = "# Spring Boot 4.2.0 available now\n\nReleases | Moritz Halbritter | November 19, 2026 | 1 min read | ..."
+                + " … Spring Boot 4.1.2 is the current stable release of the project";
+
+        String evidence = WebPageFetcher.extractEvidence(Jsoup.parse(html), "Spring Boot 最新正式版本号及其发布日期", snippet);
+
+        assertTrue(evidence.contains("Releases | Moritz Halbritter | November 19, 2026 | 1 min read"), evidence);
+        assertFalse(evidence.contains("4.1.2"), evidence);
+    }
+
+    @Test
+    void markdownChangelogKeepsEachVersionHeadingWithItsItems() {
+        // CHANGELOG 的发布日期只写在版本标题里，列表项单独成块时日期会和条目分开。
+        String text = """
+                ## 0.9.0 (unreleased)
+
+                - Added asynchronous I/O for indexes
+                - Dropped support for Postgres 13 and 14
+
+                ## 0.8.7 (2026-10-01)
+
+                - Fixed buffer overflow with IVFFlat index build - [more info](https://github.com/pgvector/pgvector/issues/1036)
+                - Fixed error with `avg` aggregate when no matching rows
+                """;
+
+        String evidence = WebPageFetcher.extractEvidenceFromText(text,
+                "pgvector latest stable release version release date 2026");
+
+        assertTrue(evidence.contains("0.9.0 (unreleased): Added asynchronous I/O for indexes; Dropped support"), evidence);
+        assertTrue(evidence.contains("0.8.7 (2026-10-01): Fixed buffer overflow with IVFFlat index build - more info; Fixed error"),
+                evidence);
+        assertEquals(1, evidence.split("0\\.8\\.7 \\(2026-10-01\\)", -1).length - 1, evidence);
+    }
+
+    @Test
     void stillDropsUnrelatedShortHeadingsAndShortBodyText() {
         String html = """
                 <html><body><main>

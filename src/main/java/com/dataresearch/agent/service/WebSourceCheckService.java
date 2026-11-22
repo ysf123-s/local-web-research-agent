@@ -174,7 +174,9 @@ public final class WebSourceCheckService {
         long start = clock.getAsLong();
             AiSearchService.WebSource direct = pageFetcher.fetch(candidate, query, checkBudgetMillis);
         // 直连成功且正文至少命中一个查询词才算可用；命中为 0 多半是截断后只剩导航文字。
-        boolean weak = direct.isVerified() && WebPageFetcher.relevance(direct.content(), query) == 0;
+        // GitHub 订阅和原始文件不是截断后的导航文字，不按这条规则改用第三方提取。
+        boolean weak = direct.isVerified() && !direct.fetchedBy().startsWith("github-")
+                && WebPageFetcher.relevance(direct.content(), query) == 0;
         List<PageTextExtractor> available = extractors.stream().filter(PageTextExtractor::isAvailable).toList();
         if ((direct.isVerified() && !weak) || available.isEmpty()) {
             return direct;
@@ -198,7 +200,7 @@ public final class WebSourceCheckService {
                     ? Math.max(MIN_FALLBACK_MILLIS, remaining - MIN_FALLBACK_MILLIS) : remaining;
             try {
                 String text = extractor.extract(candidate.url(), limit);
-                String passage = WebPageFetcher.extractEvidenceFromText(text, query);
+                String passage = WebPageFetcher.extractEvidenceFromText(text, query, candidate.snippet());
                 if (passage.isBlank()) {
                     failures.add(extractor.name() + ": 没有可提取的段落");
                     continue;

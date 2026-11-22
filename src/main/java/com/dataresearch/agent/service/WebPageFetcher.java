@@ -13,11 +13,16 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.text.BreakIterator;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
@@ -34,8 +39,24 @@ public final class WebPageFetcher {
     private static final Pattern NAMED_NUMBER = Pattern.compile("[a-z][a-z+#-]*\\s?(\\d{1,3}(?:\\.\\d+)*)(?![\\d.])");
     private static final Pattern NUMERIC = Pattern.compile("\\d+(?:\\.\\d+)*");
     private static final Pattern MARKDOWN_SEPARATOR = Pattern.compile("\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)*\\|?\\s*");
+    private static final Pattern MARKDOWN_HEADING = Pattern.compile("\\s{0,3}#{1,6}\\s+(.+?)\\s*#*\\s*");
+    private static final Pattern MARKDOWN_ITEM = Pattern.compile("\\s*(?:[-*+]|\\d{1,3}[.)])\\s+(.+)");
+    private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[([^\\]]*)\\]\\([^)\\s]*\\)");
+    private static final Pattern YEAR = Pattern.compile("(?<!\\d)(?:19|20)\\d{2}(?!\\d)");
+    private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}.*");
+    // 片段对回网页时用的词：汉字取相邻两字，其余取字母数字串（版本号 4.2.0 整体算一个）。
+    private static final Pattern ANCHOR_TOKEN = Pattern.compile("[\\p{IsHan}]+|[[\\p{L}\\p{N}]&&[^\\p{IsHan}]]+(?:\\.\\p{N}+)*");
+    private static final Pattern SNIPPET_SPLIT = Pattern.compile("\\R|\\s*…\\s*|\\s*\\.{3}\\s*");
     private static final int MAX_PASSAGES = 3;
+    /** 搜索片段对回网页后，最多补充的段落数。 */
+    private static final int MAX_ANCHORED = 3;
+    /** 片段中的一行至少有这么多比例的词出现在某个网页段落里，才算对应到该段落。 */
+    private static final double ANCHOR_COVERAGE = 0.75;
+    /** 列表项都不超过这个长度、且列表前有标题或以冒号结尾的说明句时，整个列表合成一块。 */
+    private static final int MAX_GROUPED_ITEM_CHARS = 100;
     static final int MAX_PASSAGE_CHARS = 700;
+    /** 一页证据的总长度上限：按查询选出的段落最多 3×700 字，片段对回的段落只在剩余额度内补充。 */
+    static final int MAX_EVIDENCE_CHARS = 3200;
     static final int MAX_REDIRECTS = 3;
 
     private final int timeoutMillis;
@@ -88,6 +109,10 @@ public final class WebPageFetcher {
         try {
             long limit = Math.min(timeoutMillis, Math.max(0, timeLimitMillis));
             long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limit);
+            Optional<AiSearchService.WebSource> github = fetchGitHub(candidate, query, deadline);
+            if (github.isPresent()) {
+                return github.get();
+            }
             Connection.Response response = followRedirects(candidate.url(), deadline);
             String contentType = response.contentType();
             if (response.statusCode() < 200 || response.statusCode() >= 300
@@ -95,7 +120,7 @@ public final class WebPageFetcher {
                 return candidate.failed("网页不是可读取的 HTML 正文（HTTP " + response.statusCode() + "）");
             }
             Document page = response.parse();
-            String passage = extractEvidence(page, query);
+            String passage = extractEvidence(page, query, candidate.snippet());
             if (passage.isBlank()) {
                 return candidate.failed("网页正文为空或没有可提取的段落");
             }
@@ -108,6 +133,35 @@ public final class WebPageFetcher {
             String detail = exception.getMessage() == null ? exception.getClass().getSimpleName()
                     : exception.getMessage();
             return candidate.failed(detail.length() > 200 ? detail.substring(0, 200) : detail);
+        }
+    }
+
+    /**
+     * GitHub 发布页、标签页和文件页改读 Atom 订阅或原始文件（见 {@link GitHubPages}），
+     * 同样经过公网地址校验、大小和时间限制；读不到可用内容时返回空，调用方照常抓取网页。
+     */
+    private Optional<AiSearchService.WebSource> fetchGitHub(AiSearchService.WebSource candidate, String query,
+            long deadline) {
+        Optional<GitHubPages.Target> target = GitHubPages.target(candidate.url());
+        if (target.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            Connection.Response response = followRedirects(target.get().sourceUrl(), deadline);
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return Optional.empty();
+            }
+            String text = target.get().evidence(response.body(), query, candidate.snippet(),
+                    LocalDate.now(ZoneOffset.UTC));
+            if (text.isBlank()) {
+                return Optional.empty();
+            }
+            String title = candidate.title().isBlank() ? candidate.url() : candidate.title();
+            return Optional.of(AiSearchService.WebSource.verified(title, candidate.url(), candidate.snippet(),
+                    candidate.publishedAt(), text, target.get().fetchedBy()));
+        }
+        catch (Exception exception) {
+            return Optional.empty();
         }
     }
 
@@ -201,21 +255,18 @@ public final class WebPageFetcher {
     }
 
     static String extractEvidence(Document page, String query) {
+        return extractEvidence(page, query, "");
+    }
+
+    /** snippet 为搜索供应商给这一页的片段，用来补回按查询词选段时漏掉的相关内容，见 {@link #snippetPassages}。 */
+    static String extractEvidence(Document page, String query, String snippet) {
         page.select("script, style, nav, header, footer, aside, form, noscript, svg").remove();
         Element main = page.selectFirst("main, article, body");
         if (main == null) {
             return "";
         }
-        List<TextBlock> blocks = new ArrayList<>();
-        // 表格按行取：单元格单独成块时，版本号、日期这类短单元格会被长度规则丢掉，留下的单元格也失去所在行的含义。
-        for (Element element : main.select("p, li, h1, h2, h3, tr")) {
-            // 单元格里的段落、列表和嵌套表格已经包含在所在行里。
-            if (element.closest("td, th") != null) continue;
-            String tag = element.normalName();
-            blocks.add(tag.equals("tr") ? tableRow(element) : new TextBlock(element.text(),
-                    tag.equals("h1") || tag.equals("h2") || tag.equals("h3"), false));
-        }
-        String passage = rankPassages(blocks, query);
+        datedTimes(main);
+        String passage = rankPassages(htmlBlocks(main), query, snippet, main.text());
         if (!passage.isBlank()) {
             return passage;
         }
@@ -223,32 +274,110 @@ public final class WebPageFetcher {
         return selectPassage(body, queryTerms(query));
     }
 
+    private static List<TextBlock> htmlBlocks(Element main) {
+        List<TextBlock> blocks = new ArrayList<>();
+        Set<Element> groupedLists = Collections.newSetFromMap(new IdentityHashMap<>());
+        // 表格按行取：单元格单独成块时，版本号、日期这类短单元格会被长度规则丢掉，留下的单元格也失去所在行的含义。
+        // 定义列表（dt/dd）和带标签的短列表同理整体成块，例如 PGXN 的“This Release / Date / Status”，
+        // README 里“Supported index types are:”下的 HNSW、IVFFlat。
+        for (Element element : main.select("p, ul, ol, li, h1, h2, h3, tr, dl")) {
+            // 单元格里的段落、列表和嵌套表格已经包含在所在行里。
+            if (element.closest("td, th") != null) continue;
+            // 定义列表里的段落和列表已经包含在整个定义列表里。
+            if (element.parent() != null && element.parent().closest("dl") != null) continue;
+            String tag = element.normalName();
+            switch (tag) {
+                case "tr" -> blocks.add(tableRow(element));
+                case "dl" -> blocks.add(definitionList(element));
+                case "ul", "ol" -> listLabel(element).filter(label -> groupable(element)).ifPresent(label -> {
+                    groupedLists.add(element);
+                    // 标签所在的标题或说明句刚刚单独成块，并入列表块，不再重复。
+                    int last = blocks.size() - 1;
+                    if (last >= 0 && blocks.get(last).text().strip().replaceAll("[:：]\\s*$", "").strip().equals(label)) {
+                        blocks.remove(last);
+                    }
+                    blocks.add(new TextBlock(label + ": " + element.children().stream()
+                            .map(item -> item.text().strip()).collect(java.util.stream.Collectors.joining("; ")),
+                            false, true));
+                });
+                case "li" -> {
+                    if (!groupedLists.contains(element.parent())) blocks.add(new TextBlock(element.text(), false, false));
+                }
+                default -> blocks.add(new TextBlock(element.text(), tag.startsWith("h"), false));
+            }
+        }
+        return blocks;
+    }
+
+    /** time 元素的显示文字常省略年份（例如 GitHub 的“19 Nov 22:00”），补上 datetime 属性里的日期。 */
+    private static void datedTimes(Element main) {
+        for (Element time : main.select("time[datetime], relative-time[datetime]")) {
+            String datetime = time.attr("datetime").strip();
+            String text = time.text().strip();
+            if (!ISO_DATE.matcher(datetime).matches() || YEAR.matcher(text).find()) continue;
+            String date = datetime.substring(0, 10);
+            time.text(text.isEmpty() ? date : text + " (" + date + ")");
+        }
+    }
+
+    /** 定义列表合成一块，写成“术语: 说明”，用 | 分隔。 */
+    private static TextBlock definitionList(Element list) {
+        List<String> parts = new ArrayList<>();
+        String term = "";
+        for (Element child : list.select("dt, dd")) {
+            if (child.closest("dl") != list) continue;
+            String value = child.text().strip().replaceAll("\\s+", " ");
+            if (value.isEmpty()) continue;
+            if (child.normalName().equals("dt")) term = value;
+            else parts.add(term.isEmpty() ? value : term + ": " + value);
+        }
+        return new TextBlock(String.join(" | ", parts), false, parts.size() >= 2);
+    }
+
+    /** 列表紧跟在标题（包括 GitHub 包在 div 里的标题）或以冒号结尾的说明句之后时，用它作列表的标签。 */
+    private static Optional<String> listLabel(Element list) {
+        Element previous = list.previousElementSibling();
+        if (previous == null) return Optional.empty();
+        Element heading = previous.is("h1, h2, h3, h4, h5, h6") ? previous : previous.children().stream()
+                .filter(child -> child.is("h1, h2, h3, h4, h5, h6")
+                        && child.text().strip().equals(previous.text().strip()))
+                .findFirst().orElse(null);
+        String text = heading != null ? heading.text().strip() : previous.is("p") ? previous.text().strip() : "";
+        if (heading == null && !(text.endsWith(":") || text.endsWith("："))) return Optional.empty();
+        text = text.replaceAll("[:：]\\s*$", "").strip();
+        return text.isEmpty() || text.length() > 200 ? Optional.empty() : Optional.of(text);
+    }
+
+    /**
+     * 两项以上、每项都是不含块级内容的短项才合并。全是指向其他页面的纯链接时多半是导航目录，不合并；
+     * 指向本页小节的锚点链接（例如 README 里的 [HNSW](#hnsw)）仍是正文内容。
+     */
+    private static boolean groupable(Element list) {
+        List<Element> items = list.children();
+        return items.size() >= 2
+                && items.stream().allMatch(item -> item.normalName().equals("li")
+                        && item.select("p, ul, ol, div, table, pre, dl").isEmpty()
+                        && item.text().strip().length() <= MAX_GROUPED_ITEM_CHARS)
+                && !items.stream().allMatch(item -> {
+                    Element link = item.selectFirst("a");
+                    return link != null && !link.attr("href").startsWith("#")
+                            && link.text().strip().equals(item.text().strip());
+                });
+    }
+
     /**
      * 对已提取的纯文本（例如 Tavily Extract 的输出）使用与 {@link #extractEvidence} 相同的选择规则：
      * 按空行或换行拆分，并保留原文段落。
      */
     static String extractEvidenceFromText(String text, String query) {
+        return extractEvidenceFromText(text, query, "");
+    }
+
+    static String extractEvidenceFromText(String text, String query, String snippet) {
         if (text == null || text.isBlank()) {
             return "";
         }
-        List<TextBlock> blocks = new ArrayList<>();
-        String[] lines = text.split("\\R");
-        List<String> headers = List.of();
-        for (int i = 0; i < lines.length; i++) {
-            if (MARKDOWN_SEPARATOR.matcher(lines[i]).matches()) continue;
-            List<String> cells = markdownCells(lines[i]);
-            if (cells.isEmpty()) {
-                headers = List.of();
-                blocks.add(new TextBlock(lines[i], false, false));
-            }
-            else if (i + 1 < lines.length && MARKDOWN_SEPARATOR.matcher(lines[i + 1]).matches()) {
-                headers = cells;
-            }
-            else {
-                blocks.add(row(headers, cells));
-            }
-        }
-        String passage = rankPassages(blocks, query);
+        String passage = rankPassages(textBlocks(text), query, snippet, text);
         if (!passage.isBlank()) {
             return passage;
         }
@@ -256,19 +385,73 @@ public final class WebPageFetcher {
         return selectPassage(body, queryTerms(query));
     }
 
-    /** 保留较长正文块及相关的短 HTML 标题；选出 MAX_PASSAGES 个段落，按网页原始顺序排列。 */
-    private static String rankPassages(List<TextBlock> blocks, String query) {
-        List<Passage> passages = new ArrayList<>();
-        Set<String> terms = queryTerms(query);
-        int index = 0;
-        for (TextBlock block : blocks) {
-            String value = block.text().strip().replaceAll("\\s+", " ");
-            if (value.length() >= 30 || block.tableRow() || (block.heading() && score(value, terms) > 0)) {
-                passages.add(new Passage(index++, selectPassage(value, terms), block.tableRow()));
+    /**
+     * Markdown 标题按标题处理；紧跟在标题或以冒号结尾的说明句之后的短列表合成一块，
+     * 例如 CHANGELOG 的“0.8.7 (2026-10-01): Fixed …; Fixed …”，日期只写在标题里，单独成块的列表项会丢掉它。
+     */
+    private static List<TextBlock> textBlocks(String text) {
+        List<TextBlock> blocks = new ArrayList<>();
+        String[] lines = text.split("\\R");
+        List<String> headers = List.of();
+        String label = "";
+        int labelBlock = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (MARKDOWN_SEPARATOR.matcher(lines[i]).matches()) continue;
+            if (!label.isEmpty() && MARKDOWN_ITEM.matcher(lines[i]).matches()) {
+                List<String> items = new ArrayList<>();
+                int end = i;
+                for (Matcher item; end < lines.length && (item = MARKDOWN_ITEM.matcher(lines[end])).matches(); end++) {
+                    items.add(MARKDOWN_LINK.matcher(item.group(1).strip()).replaceAll("$1"));
+                }
+                if (items.size() >= 2 && items.stream().allMatch(item -> item.length() <= MAX_GROUPED_ITEM_CHARS)) {
+                    blocks.set(labelBlock, new TextBlock("", false, false));
+                    blocks.add(new TextBlock(label + ": " + String.join("; ", items), false, true));
+                    label = "";
+                    i = end - 1;
+                    continue;
+                }
+            }
+            List<String> cells = markdownCells(lines[i]);
+            String value = lines[i].strip();
+            if (cells.isEmpty()) {
+                headers = List.of();
+                Matcher heading = MARKDOWN_HEADING.matcher(lines[i]);
+                boolean isHeading = heading.matches();
+                blocks.add(new TextBlock(isHeading ? heading.group(1) : lines[i], isHeading, false));
+                // 空行不打断标题或说明句与其后列表的关系。
+                if (value.isEmpty()) continue;
+                labelBlock = blocks.size() - 1;
+                label = isHeading ? heading.group(1).strip()
+                        : value.endsWith(":") || value.endsWith("：") ? value.replaceAll("[:：]\\s*$", "").strip() : "";
+            }
+            else if (i + 1 < lines.length && MARKDOWN_SEPARATOR.matcher(lines[i + 1]).matches()) {
+                headers = cells;
+                label = "";
+            }
+            else {
+                blocks.add(row(headers, cells));
+                label = "";
             }
         }
-        if (passages.isEmpty()) {
-            return "";
+        return blocks;
+    }
+
+    /**
+     * 保留较长正文块、结构化块（表格行等）及相关的短标题；按查询选出 MAX_PASSAGES 个段落，
+     * 再用搜索片段补回漏掉的相关段落，按网页原始顺序排列。
+     */
+    private static String rankPassages(List<TextBlock> blocks, String query, String snippet, String pageText) {
+        List<Passage> all = new ArrayList<>();
+        List<Passage> passages = new ArrayList<>();
+        Set<String> terms = queryTerms(query);
+        for (TextBlock block : blocks) {
+            String value = block.text().strip().replaceAll("\\s+", " ");
+            if (value.isEmpty()) continue;
+            int index = all.size();
+            all.add(new Passage(index, value, block.tableRow()));
+            if (value.length() >= 30 || block.tableRow() || (block.heading() && score(value, terms) > 0)) {
+                passages.add(new Passage(index, selectPassage(value, terms), block.tableRow()));
+            }
         }
         // 逐个挑选：先看能补上多少尚未命中的查询词，再看命中的不同词数和出现次数，同分取靠前的段落。
         // 只按总命中数排序时，几段重复产品名的标题和介绍会挤掉含其他关键条件的段落（例如表格行）。
@@ -288,10 +471,93 @@ public final class WebPageFetcher {
             String lower = best.text().toLowerCase(Locale.ROOT);
             terms.stream().filter(term -> matches(lower, term) > 0).forEach(covered::add);
         }
+        chosen.addAll(snippetPassages(all, chosen, snippet, pageText));
         return chosen.stream()
                 .sorted(Comparator.comparingInt(Passage::index))
                 .map(Passage::text)
                 .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    /**
+     * 搜索供应商的片段说明它在这一页找到了哪些相关内容，按查询词选段却可能漏掉
+     * （例如问“最新大版本”时，片段里有 19 版那一行，查询词里没有 19）。读取正文后把片段逐行对回网页：
+     * 有对应段落的补充该段落；不在段落元素里、但在正文中逐字出现的行（例如博客的发布日期行）补充这一行。
+     * 网页里找不到的片段内容可能已经过时，不补充。补充的都是本次读取到的网页原文。
+     */
+    private static List<Passage> snippetPassages(List<Passage> blocks, List<Passage> chosen, String snippet,
+            String pageText) {
+        if (snippet == null || snippet.isBlank()) return List.of();
+        List<Set<String>> blockTokens = blocks.stream().map(block -> Set.copyOf(anchorTokens(block.text()))).toList();
+        Set<Integer> used = new HashSet<>();
+        Set<String> present = new HashSet<>();
+        int total = 0;
+        for (Passage passage : chosen) {
+            used.add(passage.index());
+            present.addAll(anchorTokens(passage.text()));
+            total += passage.text().length() + 1;
+        }
+        List<Passage> added = new ArrayList<>();
+        String pageTokens = null;
+        for (String raw : SNIPPET_SPLIT.split(snippet)) {
+            if (added.size() >= MAX_ANCHORED) break;
+            String line = cleanSnippetLine(raw);
+            List<String> tokens = anchorTokens(line);
+            Set<String> distinct = Set.copyOf(tokens);
+            if (distinct.size() < 3 || coverage(distinct, present) >= ANCHOR_COVERAGE) continue;
+            int best = -1;
+            double bestCoverage = ANCHOR_COVERAGE;
+            for (int i = 0; i < blocks.size(); i++) {
+                double value = coverage(distinct, blockTokens.get(i));
+                if (value > bestCoverage || (best < 0 && value >= bestCoverage)) {
+                    best = i;
+                    bestCoverage = value;
+                }
+            }
+            Passage passage;
+            if (best >= 0) {
+                if (used.contains(best)) continue;
+                passage = new Passage(best, selectPassage(blocks.get(best).text(), distinct),
+                        blocks.get(best).tableRow());
+            }
+            else {
+                if (pageTokens == null) pageTokens = " " + String.join(" ", anchorTokens(pageText)) + " ";
+                if (!pageTokens.contains(" " + String.join(" ", tokens) + " ")) continue;
+                passage = new Passage(blocks.size() + added.size(), line, false);
+            }
+            if (total + passage.text().length() + 1 > MAX_EVIDENCE_CHARS) break;
+            added.add(passage);
+            used.add(passage.index());
+            present.addAll(tokens);
+            total += passage.text().length() + 1;
+        }
+        return added;
+    }
+
+    /** 去掉片段里的 Markdown 标记（标题井号、列表符号、反引号、表格首尾竖线）。 */
+    private static String cleanSnippetLine(String raw) {
+        String value = raw.strip().replaceFirst("^(?:#{1,6}|[-*+>]|\\d{1,3}[.)])\\s+", "")
+                .replace("`", "").replace("**", "");
+        return value.replaceAll("^\\|\\s*|\\s*\\|$", "").replaceAll("\\s+", " ").strip();
+    }
+
+    private static List<String> anchorTokens(String text) {
+        List<String> tokens = new ArrayList<>();
+        Matcher matcher = ANCHOR_TOKEN.matcher(text == null ? "" : text.toLowerCase(Locale.ROOT));
+        while (matcher.find()) {
+            String token = matcher.group();
+            if (Character.UnicodeScript.of(token.codePointAt(0)) == Character.UnicodeScript.HAN) {
+                if (token.length() == 1) tokens.add(token);
+                for (int i = 0; i + 1 < token.length(); i++) tokens.add(token.substring(i, i + 2));
+            }
+            else if (token.length() >= 2 || Character.isDigit(token.charAt(0))) {
+                tokens.add(token);
+            }
+        }
+        return tokens;
+    }
+
+    private static double coverage(Set<String> tokens, Set<String> text) {
+        return tokens.isEmpty() ? 0 : tokens.stream().filter(text::contains).count() / (double) tokens.size();
     }
 
     /** 先在完整文本块中选择内容，再限制长度；每个候选片段都保持为连续的原文。 */

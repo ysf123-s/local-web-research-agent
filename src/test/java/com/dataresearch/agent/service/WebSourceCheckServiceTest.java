@@ -302,4 +302,17 @@ class WebSourceCheckServiceTest {
         assertSame(direct, new WebSourceCheckService(fetcher).fetch(candidate, QUERY));
         verify(extract, never()).extract(anyString(), anyLong());
     }
+
+    @Test
+    void gitHubFeedContentIsNotReplacedByThirdPartyExtractors() {
+        // Atom 订阅的摘要不含查询原词时也不是“截断后只剩导航”，不应改用 Tavily/Exa 读 GitHub 的 HTML。
+        var direct = AiSearchService.WebSource.verified("Releases", URL, "snippet", "",
+                "GitHub 发布订阅：最近 10 个条目，版本号最高的正式版本 v4.2.0", "github-atom");
+        when(fetcher.fetch(candidate, QUERY, BUDGET)).thenReturn(direct);
+        when(fetcher.allowsUrl(URL)).thenReturn(true);
+        when(extract.isAvailable()).thenReturn(true);
+
+        assertSame(direct, new WebSourceCheckService(fetcher, extract).fetch(candidate, QUERY));
+        verify(extract, never()).extract(anyString(), anyLong());
+    }
 }

@@ -1,0 +1,18 @@
+{
+  "started": "2026-11-22T09:07:02Z",
+  "variants": {
+    "new-v4": {
+      "state": "done",
+      "started": "2026-11-22T09:07:02Z",
+      "exit": 0,
+      "finished": "2026-11-22T09:25:55Z"
+    },
+    "v3-exa": {
+      "state": "done",
+      "started": "2026-11-22T09:25:55Z",
+      "exit": 0,
+      "finished": "2026-11-22T09:45:05Z"
+    }
+  },
+  "finished": "2026-11-22T09:45:05Z"
+}
