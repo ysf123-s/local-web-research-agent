@@ -88,7 +88,7 @@ public final class TaskAgentLoop {
         String source = task.source().trim().toUpperCase(Locale.ROOT);
         String hint = query == null || query.isBlank() ? task.question() : query.trim();
         TaskToolbox toolbox = new TaskToolbox(task, source, threadId, turnId, retrievalService, aiSearchService,
-                sourceCheckService, eventStore, stopStore, budget, callCounts, maxPagesPerTask, skills);
+                sourceCheckService, eventStore, stopStore, budget, callCounts, maxPagesPerTask, skills, hint);
         ToolCallingChatOptions options = ToolCallingChatOptions.builder()
                 .toolCallbacks(toolbox.callbacks())
                 .internalToolExecutionEnabled(false)

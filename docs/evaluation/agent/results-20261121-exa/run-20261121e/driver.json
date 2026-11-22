@@ -1,0 +1,18 @@
+{
+  "started": "2026-11-21T16:26:21Z",
+  "variants": {
+    "new-exa-v3": {
+      "state": "done",
+      "started": "2026-11-21T16:26:21Z",
+      "exit": 0,
+      "finished": "2026-11-21T16:46:26Z"
+    },
+    "old-exa-2": {
+      "state": "done",
+      "started": "2026-11-21T16:46:26Z",
+      "exit": 0,
+      "finished": "2026-11-21T17:08:51Z"
+    }
+  },
+  "finished": "2026-11-21T17:08:51Z"
+}

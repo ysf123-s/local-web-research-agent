@@ -209,7 +209,7 @@ public final class ResearchTaskScheduler {
             List<ResearchTask> missing = ready.stream()
                     .filter(task -> !progress.raw().containsKey(task.id().trim())).toList();
 
-            // 执行web和rag
+            // 执行web和rag.就是子任务
             progress.raw().putAll(executeWave(
                     missing, finished, threadId, turnId, initialQueries, toolCallBudget));
 
@@ -727,7 +727,8 @@ public final class ResearchTaskScheduler {
             List<AiSearchService.WebSource> results;
             try {
                 checkStop(threadId, turnId);
-                results = sourceCheckService.fetchAll(acquired, finding.question());
+                results = sourceCheckService.fetchAll(acquired,
+                        pageQuery(finding.question(), progress.queries().get(finding.taskId())));
             }
             catch (RuntimeException exception) {
                 checkStop(threadId, turnId);
@@ -1061,6 +1062,16 @@ public final class ResearchTaskScheduler {
 
     private void checkStop(String threadId, String turnId) {
         if (stopStore != null) stopStore.check(threadId, turnId);
+    }
+
+    /**
+     * 读网页正文时用来挑段落的查询：子任务问题加上实际检索词。
+     * 依赖任务的问题常写成“该版本”，具体版本号只在按前置结果改写后的检索词里。
+     */
+    static String pageQuery(String question, String searchQuery) {
+        String base = question == null ? "" : question.strip();
+        String extra = searchQuery == null ? "" : searchQuery.strip();
+        return extra.isEmpty() || base.contains(extra) ? base : (base + " " + extra).strip();
     }
 
     private int usedCalls(String threadId, String turnId, int fallback) {

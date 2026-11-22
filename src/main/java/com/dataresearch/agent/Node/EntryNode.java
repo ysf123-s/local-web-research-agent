@@ -19,6 +19,7 @@ public class EntryNode implements NodeAction {
 
     private static final PromptTemplate PROMPT_TEMPLATE =
             new PromptTemplate(PromptLoader.load("entry-classification"));
+    private static final int MAX_ATTEMPTS = 2;
 
     private final ChatClient chatClient;
     private final WorkingContext workingContext;
@@ -53,20 +54,39 @@ public class EntryNode implements NodeAction {
                 PROMPT_TEMPLATE.render(Map.of("format", converter.getFormat())), question);
 
         // 让模型选择资料路线、研究模式和检索词，再由代码校验返回值。
-        EntryResult result = llmCalls.record(threadId, turnId, "EntryNode", 1,
-                chatClient.prompt(prompt).call(), converter::convert);
-        String route = normalizeRoute(result.route());
-        String researchMode = normalizeResearchMode(result.researchMode());
-        String answer = result.answer() == null ? "" : result.answer();
-        String searchQuery = result.searchQuery() == null ? "" : result.searchQuery();
-        validateResult(route, researchMode, answer, searchQuery);
-        var direct = new ConversationEventStore.DirectAnswer(route, researchMode, answer, searchQuery);
-        if ("DIRECT".equals(route)) {
+        // 输出格式错误（例如 JSON 非法转义）或校验不通过时再请求一次；校验放在记录区间内，失败的那次与自己的用量记在同一条事件上。
+        ConversationEventStore.DirectAnswer direct = null;
+        RuntimeException lastFailure = null;
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS && direct == null; attempt++) {
+            try {
+                direct = llmCalls.record(threadId, turnId, "EntryNode", attempt,
+                        chatClient.prompt(prompt).call(), output -> toDirectAnswer(converter.convert(output)));
+            }
+            catch (RuntimeException exception) {
+                lastFailure = exception;
+            }
+        }
+        if (direct == null) {
+            throw new IllegalStateException("入口模型连续 " + MAX_ATTEMPTS + " 次未返回有效结果: "
+                    + (lastFailure.getMessage() == null ? lastFailure.getClass().getSimpleName()
+                    : lastFailure.getMessage()), lastFailure);
+        }
+        if ("DIRECT".equals(direct.route())) {
             //若另一个并发执行已保存本轮结果，则以已提交的结果为准。
             // saveDriectAnswer方法返回的就是Direct，就是存储的那条消息
             return updates(eventStore.saveDirectAnswer(threadId, turnId, currentUserEventId, direct));
         }
         return updates(direct);
+    }
+
+    private ConversationEventStore.DirectAnswer toDirectAnswer(EntryResult result) {
+        if (result == null) throw new IllegalStateException("入口模型没有返回结果");
+        String route = normalizeRoute(result.route());
+        String researchMode = normalizeResearchMode(result.researchMode());
+        String answer = result.answer() == null ? "" : result.answer();
+        String searchQuery = result.searchQuery() == null ? "" : result.searchQuery();
+        validateResult(route, researchMode, answer, searchQuery);
+        return new ConversationEventStore.DirectAnswer(route, researchMode, answer, searchQuery);
     }
 
     private Map<String, Object> updates(ConversationEventStore.DirectAnswer direct) {

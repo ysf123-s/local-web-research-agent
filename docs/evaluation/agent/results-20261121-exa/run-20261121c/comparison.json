@@ -1,0 +1,673 @@
+[ {
+  "label" : "old-tavily",
+  "run" : {
+    "runId" : "old-tavily-20261121-145220",
+    "variant" : "old-tavily",
+    "caseSetVersion" : 1,
+    "annotatedOn" : "2026-11-21",
+    "fingerprint" : "0decbdd80899d2ef19fe7c9ef722c40ef85f235b66f9726d7e8550364738d40f",
+    "startedAt" : "2026-11-21T14:52:20.810961028Z",
+    "repeats" : 2,
+    "caseFilter" : [ ],
+    "settings" : {
+      "research.web-search.fallback-provider" : "exa",
+      "database" : "research_agent",
+      "spring.ai.openai.chat.options.reasoning-effort" : "low",
+      "research.execution.max-tool-calls" : "12",
+      "research.execution.task-mode" : "agent",
+      "research.execution.max-task-retries" : "1",
+      "spring.ai.openai.chat.options.model" : "gpt-6.1-sol",
+      "research.web-search.provider" : "tavily",
+      "research.evaluation.judge-reasoning-effort" : "medium",
+      "research.execution.max-concurrency" : "3"
+    }
+  },
+  "overall" : {
+    "runs" : 40,
+    "passed" : 27,
+    "completed" : 40,
+    "harnessErrors" : 0,
+    "timeouts" : 0,
+    "judgeFailures" : 1,
+    "routeChecked" : 40,
+    "routeOk" : 40,
+    "requiredFacts" : 98,
+    "coveredFacts" : 74,
+    "contradictedFacts" : 1,
+    "judgedClaims" : 53,
+    "supportedClaims" : 45,
+    "partialClaims" : 7,
+    "notSupportedClaims" : 1,
+    "claims" : 56,
+    "uncitedClaims" : 3,
+    "citedIds" : 64,
+    "invalidCitations" : 2,
+    "abstentionCases" : 2,
+    "abstentionOk" : 2,
+    "forbiddenViolations" : 0,
+    "sourceChecked" : 22,
+    "sourceOk" : 14,
+    "toolCalls" : 90,
+    "llmCalls" : 204,
+    "llmFailures" : 0,
+    "llmRetries" : 45,
+    "skillReads" : 11,
+    "promptTokens" : 595953,
+    "completionTokens" : 21639,
+    "judgePromptTokens" : 73227,
+    "judgeCompletionTokens" : 11946,
+    "medianMillis" : 13190,
+    "p90Millis" : 43721,
+    "maxMillis" : 74941
+  },
+  "cases" : {
+    "direct-rrf" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "general-knowledge" ]
+    },
+    "direct-vector-storage" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "calculation" ]
+    },
+    "direct-hashmap" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 6,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "general-knowledge" ]
+    },
+    "local-retention" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes" ]
+    },
+    "local-hnsw-params" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes" ]
+    },
+    "local-incident-followup" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 10,
+      "requiredFacts" : 10,
+      "primaryFailures" : [ ],
+      "tags" : [ "multi-doc", "local-notes" ]
+    },
+    "local-upgrade-undecided" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 2,
+      "requiredFacts" : 2,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes", "undecided" ]
+    },
+    "local-absent" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 0,
+      "requiredFacts" : 0,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes", "abstention" ]
+    },
+    "both-pg13-support" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 6,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ ],
+      "tags" : [ "deep", "local-notes", "date-sensitive" ]
+    },
+    "both-hnsw-defaults" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 10,
+      "requiredFacts" : 10,
+      "primaryFailures" : [ ],
+      "tags" : [ "deep", "local-notes", "comparison", "numeric-limits" ]
+    },
+    "web-mcp-streamable-http" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple" ]
+    },
+    "web-spring-ai-ga" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 2,
+      "requiredFacts" : 2,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple" ]
+    },
+    "web-pgvector-hnsw-dims" : {
+      "runs" : 2,
+      "passed" : 1,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ "UNCITED_CLAIM" ],
+      "tags" : [ "simple", "numeric-limits" ]
+    },
+    "web-spring-boot-latest" : {
+      "runs" : 2,
+      "passed" : 0,
+      "coveredFacts" : 1,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ "NO_EVIDENCE", "MISSING_FACT" ],
+      "tags" : [ "simple", "latest", "date-sensitive", "version-check" ]
+    },
+    "web-pg-isolation" : {
+      "runs" : 2,
+      "passed" : 1,
+      "coveredFacts" : 4,
+      "requiredFacts" : 8,
+      "primaryFailures" : [ "JUDGE_FAILED" ],
+      "tags" : [ "comparison" ]
+    },
+    "bad-latest-version-acceptance" : {
+      "runs" : 2,
+      "passed" : 0,
+      "coveredFacts" : 3,
+      "requiredFacts" : 12,
+      "primaryFailures" : [ "EVIDENCE_REJECTED", "EVIDENCE_REJECTED" ],
+      "tags" : [ "deep", "latest", "date-sensitive", "comparison", "version-check", "bad-case" ]
+    },
+    "web-pg-support-status" : {
+      "runs" : 2,
+      "passed" : 1,
+      "coveredFacts" : 5,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ "CONTRADICTED_FACT" ],
+      "tags" : [ "deep", "latest", "date-sensitive" ]
+    },
+    "web-milvus-diskann-hnsw" : {
+      "runs" : 2,
+      "passed" : 0,
+      "coveredFacts" : 1,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ "MISSING_FACT", "MISSING_FACT" ],
+      "tags" : [ "comparison" ]
+    },
+    "web-pgvector-hnsw-ivfflat" : {
+      "runs" : 2,
+      "passed" : 0,
+      "coveredFacts" : 0,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ "NO_EVIDENCE", "NO_EVIDENCE" ],
+      "tags" : [ "comparison" ]
+    },
+    "web-false-premise-asf" : {
+      "runs" : 2,
+      "passed" : 0,
+      "coveredFacts" : 0,
+      "requiredFacts" : 2,
+      "primaryFailures" : [ "NO_EVIDENCE", "NO_EVIDENCE" ],
+      "tags" : [ "simple", "false-premise" ]
+    }
+  }
+}, {
+  "label" : "old-exa",
+  "run" : {
+    "runId" : "old-exa-20261121-151129",
+    "variant" : "old-exa",
+    "caseSetVersion" : 1,
+    "annotatedOn" : "2026-11-21",
+    "fingerprint" : "0decbdd80899d2ef19fe7c9ef722c40ef85f235b66f9726d7e8550364738d40f",
+    "startedAt" : "2026-11-21T15:11:29.086111638Z",
+    "repeats" : 2,
+    "caseFilter" : [ ],
+    "settings" : {
+      "research.web-search.fallback-provider" : "tavily",
+      "database" : "research_agent",
+      "research.execution.max-tool-calls" : "12",
+      "spring.ai.openai.chat.options.reasoning-effort" : "low",
+      "research.execution.task-mode" : "agent",
+      "research.execution.max-task-retries" : "1",
+      "spring.ai.openai.chat.options.model" : "gpt-6.1-sol",
+      "research.web-search.provider" : "exa",
+      "research.evaluation.judge-reasoning-effort" : "medium",
+      "research.execution.max-concurrency" : "3"
+    }
+  },
+  "overall" : {
+    "runs" : 40,
+    "passed" : 34,
+    "completed" : 39,
+    "harnessErrors" : 0,
+    "timeouts" : 0,
+    "judgeFailures" : 0,
+    "routeChecked" : 40,
+    "routeOk" : 39,
+    "requiredFacts" : 102,
+    "coveredFacts" : 87,
+    "contradictedFacts" : 0,
+    "judgedClaims" : 63,
+    "supportedClaims" : 60,
+    "partialClaims" : 3,
+    "notSupportedClaims" : 0,
+    "claims" : 63,
+    "uncitedClaims" : 0,
+    "citedIds" : 79,
+    "invalidCitations" : 0,
+    "abstentionCases" : 2,
+    "abstentionOk" : 2,
+    "forbiddenViolations" : 0,
+    "sourceChecked" : 22,
+    "sourceOk" : 18,
+    "toolCalls" : 85,
+    "llmCalls" : 209,
+    "llmFailures" : 1,
+    "llmRetries" : 46,
+    "skillReads" : 11,
+    "promptTokens" : 439565,
+    "completionTokens" : 23108,
+    "judgePromptTokens" : 71218,
+    "judgeCompletionTokens" : 9939,
+    "medianMillis" : 13200,
+    "p90Millis" : 45303,
+    "maxMillis" : 91231
+  },
+  "cases" : {
+    "direct-rrf" : {
+      "runs" : 2,
+      "passed" : 1,
+      "coveredFacts" : 2,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ "EXECUTION_FAILED" ],
+      "tags" : [ "simple", "general-knowledge" ]
+    },
+    "direct-vector-storage" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "calculation" ]
+    },
+    "direct-hashmap" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 6,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "general-knowledge" ]
+    },
+    "local-retention" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes" ]
+    },
+    "local-hnsw-params" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes" ]
+    },
+    "local-incident-followup" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 10,
+      "requiredFacts" : 10,
+      "primaryFailures" : [ ],
+      "tags" : [ "multi-doc", "local-notes" ]
+    },
+    "local-upgrade-undecided" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 2,
+      "requiredFacts" : 2,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes", "undecided" ]
+    },
+    "local-absent" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 0,
+      "requiredFacts" : 0,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes", "abstention" ]
+    },
+    "both-pg13-support" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 6,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ ],
+      "tags" : [ "deep", "local-notes", "date-sensitive" ]
+    },
+    "both-hnsw-defaults" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 10,
+      "requiredFacts" : 10,
+      "primaryFailures" : [ ],
+      "tags" : [ "deep", "local-notes", "comparison", "numeric-limits" ]
+    },
+    "web-mcp-streamable-http" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple" ]
+    },
+    "web-spring-ai-ga" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 2,
+      "requiredFacts" : 2,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple" ]
+    },
+    "web-pgvector-hnsw-dims" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "numeric-limits" ]
+    },
+    "web-spring-boot-latest" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "latest", "date-sensitive", "version-check" ]
+    },
+    "web-pg-isolation" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 8,
+      "requiredFacts" : 8,
+      "primaryFailures" : [ ],
+      "tags" : [ "comparison" ]
+    },
+    "bad-latest-version-acceptance" : {
+      "runs" : 2,
+      "passed" : 0,
+      "coveredFacts" : 3,
+      "requiredFacts" : 12,
+      "primaryFailures" : [ "EVIDENCE_REJECTED", "EVIDENCE_REJECTED" ],
+      "tags" : [ "deep", "latest", "date-sensitive", "comparison", "version-check", "bad-case" ]
+    },
+    "web-pg-support-status" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 6,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ ],
+      "tags" : [ "deep", "latest", "date-sensitive" ]
+    },
+    "web-milvus-diskann-hnsw" : {
+      "runs" : 2,
+      "passed" : 1,
+      "coveredFacts" : 2,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ "MISSING_FACT" ],
+      "tags" : [ "comparison" ]
+    },
+    "web-pgvector-hnsw-ivfflat" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 6,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ ],
+      "tags" : [ "comparison" ]
+    },
+    "web-false-premise-asf" : {
+      "runs" : 2,
+      "passed" : 0,
+      "coveredFacts" : 0,
+      "requiredFacts" : 2,
+      "primaryFailures" : [ "NO_EVIDENCE", "MISSING_FACT" ],
+      "tags" : [ "simple", "false-premise" ]
+    }
+  }
+}, {
+  "label" : "new-exa",
+  "run" : {
+    "runId" : "new-exa-20261121-152940",
+    "variant" : "new-exa",
+    "caseSetVersion" : 1,
+    "annotatedOn" : "2026-11-21",
+    "fingerprint" : "0decbdd80899d2ef19fe7c9ef722c40ef85f235b66f9726d7e8550364738d40f",
+    "startedAt" : "2026-11-21T15:29:40.915288904Z",
+    "repeats" : 2,
+    "caseFilter" : [ ],
+    "settings" : {
+      "research.web-search.fallback-provider" : "tavily",
+      "database" : "research_agent",
+      "spring.ai.openai.chat.options.reasoning-effort" : "low",
+      "research.execution.max-tool-calls" : "12",
+      "research.execution.task-mode" : "agent",
+      "research.execution.max-task-retries" : "1",
+      "spring.ai.openai.chat.options.model" : "gpt-6.1-sol",
+      "research.web-search.provider" : "exa",
+      "research.evaluation.judge-reasoning-effort" : "medium",
+      "research.execution.max-concurrency" : "3"
+    }
+  },
+  "overall" : {
+    "runs" : 40,
+    "passed" : 35,
+    "completed" : 40,
+    "harnessErrors" : 0,
+    "timeouts" : 0,
+    "judgeFailures" : 0,
+    "routeChecked" : 40,
+    "routeOk" : 40,
+    "requiredFacts" : 102,
+    "coveredFacts" : 90,
+    "contradictedFacts" : 0,
+    "judgedClaims" : 59,
+    "supportedClaims" : 54,
+    "partialClaims" : 5,
+    "notSupportedClaims" : 0,
+    "claims" : 59,
+    "uncitedClaims" : 0,
+    "citedIds" : 80,
+    "invalidCitations" : 0,
+    "abstentionCases" : 2,
+    "abstentionOk" : 2,
+    "forbiddenViolations" : 0,
+    "sourceChecked" : 22,
+    "sourceOk" : 18,
+    "toolCalls" : 90,
+    "llmCalls" : 212,
+    "llmFailures" : 1,
+    "llmRetries" : 51,
+    "skillReads" : 10,
+    "promptTokens" : 459468,
+    "completionTokens" : 23470,
+    "judgePromptTokens" : 75330,
+    "judgeCompletionTokens" : 11419,
+    "medianMillis" : 12926,
+    "p90Millis" : 43949,
+    "maxMillis" : 82259
+  },
+  "cases" : {
+    "direct-rrf" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "general-knowledge" ]
+    },
+    "direct-vector-storage" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "calculation" ]
+    },
+    "direct-hashmap" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 6,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "general-knowledge" ]
+    },
+    "local-retention" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes" ]
+    },
+    "local-hnsw-params" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes" ]
+    },
+    "local-incident-followup" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 10,
+      "requiredFacts" : 10,
+      "primaryFailures" : [ ],
+      "tags" : [ "multi-doc", "local-notes" ]
+    },
+    "local-upgrade-undecided" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 2,
+      "requiredFacts" : 2,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes", "undecided" ]
+    },
+    "local-absent" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 0,
+      "requiredFacts" : 0,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "local-notes", "abstention" ]
+    },
+    "both-pg13-support" : {
+      "runs" : 2,
+      "passed" : 0,
+      "coveredFacts" : 2,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ "EVIDENCE_REJECTED", "EVIDENCE_REJECTED" ],
+      "tags" : [ "deep", "local-notes", "date-sensitive" ]
+    },
+    "both-hnsw-defaults" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 10,
+      "requiredFacts" : 10,
+      "primaryFailures" : [ ],
+      "tags" : [ "deep", "local-notes", "comparison", "numeric-limits" ]
+    },
+    "web-mcp-streamable-http" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple" ]
+    },
+    "web-spring-ai-ga" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 2,
+      "requiredFacts" : 2,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple" ]
+    },
+    "web-pgvector-hnsw-dims" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "numeric-limits" ]
+    },
+    "web-spring-boot-latest" : {
+      "runs" : 2,
+      "passed" : 1,
+      "coveredFacts" : 3,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ "MISSING_FACT" ],
+      "tags" : [ "simple", "latest", "date-sensitive", "version-check" ]
+    },
+    "web-pg-isolation" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 8,
+      "requiredFacts" : 8,
+      "primaryFailures" : [ ],
+      "tags" : [ "comparison" ]
+    },
+    "bad-latest-version-acceptance" : {
+      "runs" : 2,
+      "passed" : 0,
+      "coveredFacts" : 5,
+      "requiredFacts" : 12,
+      "primaryFailures" : [ "EVIDENCE_REJECTED", "EVIDENCE_REJECTED" ],
+      "tags" : [ "deep", "latest", "date-sensitive", "comparison", "version-check", "bad-case" ]
+    },
+    "web-pg-support-status" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 6,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ ],
+      "tags" : [ "deep", "latest", "date-sensitive" ]
+    },
+    "web-milvus-diskann-hnsw" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 4,
+      "requiredFacts" : 4,
+      "primaryFailures" : [ ],
+      "tags" : [ "comparison" ]
+    },
+    "web-pgvector-hnsw-ivfflat" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 6,
+      "requiredFacts" : 6,
+      "primaryFailures" : [ ],
+      "tags" : [ "comparison" ]
+    },
+    "web-false-premise-asf" : {
+      "runs" : 2,
+      "passed" : 2,
+      "coveredFacts" : 2,
+      "requiredFacts" : 2,
+      "primaryFailures" : [ ],
+      "tags" : [ "simple", "false-premise" ]
+    }
+  }
+} ]

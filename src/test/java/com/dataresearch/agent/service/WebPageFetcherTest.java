@@ -126,6 +126,150 @@ class WebPageFetcherTest {
     }
 
     @Test
+    void keepsShortTableCellsAsLabelledRows() {
+        // endoflife.date 的版本表：版本号单元格只有十几个字符，逐格处理时会被长度规则丢掉。
+        String html = """
+                <html><body><main>
+                  <p>Spring Boot helps you to create Spring-powered, production-grade applications and services.</p>
+                  <table>
+                    <thead><tr><th>Release</th><th>Released</th><th>Latest</th></tr></thead>
+                    <tbody>
+                      <tr><td>4.1</td><td>30 Jun 2026</td><td>4.1.3 (19 Nov 2026)</td></tr>
+                      <tr><td>4.0</td><td>30 Nov 2025</td><td>4.0.10 (19 Nov 2026)</td></tr>
+                    </tbody>
+                  </table>
+                </main></body></html>
+                """;
+
+        String evidence = WebPageFetcher.extractEvidence(Jsoup.parse(html), "截至 2026-11-21，Spring Boot 最新正式版本号及其发布日期");
+
+        assertTrue(evidence.contains("Release: 4.1 | Released: 30 Jun 2026 | Latest: 4.1.3 (19 Nov 2026)"), evidence);
+        assertTrue(evidence.contains("Latest: 4.0.10 (19 Nov 2026)"), evidence);
+        assertFalse(evidence.contains("Release | Released"), evidence);
+    }
+
+    @Test
+    void tableRowWithMissingConditionIsNotCrowdedOutByRepeatedIntroText() {
+        // endoflife.date 实际结构：标题和两段介绍都重复产品名，按总命中数排序时会占满三个名额。
+        String html = """
+                <html><body><main>
+                  <h1>Spring Boot</h1>
+                  <p>Spring Boot helps you to create Spring-powered, production-grade applications and services.</p>
+                  <p>See Spring Boot Milestones page for upcoming releases and the support roadmap.</p>
+                  <table>
+                    <thead><tr><th>Release</th><th>OSS support</th><th>Latest</th></tr></thead>
+                    <tr><td>4.1</td><td>Ends in 8 months (31 Jul 2027)</td><td>4.1.3 (19 Nov 2026)</td></tr>
+                    <tr><td>4.0</td><td>Ends in 1 month (31 Dec 2026)</td><td>4.0.10 (19 Nov 2026)</td></tr>
+                  </table>
+                </main></body></html>
+                """;
+
+        String evidence = WebPageFetcher.extractEvidence(Jsoup.parse(html), "Spring Boot 4.0 的开源社区支持（OSS support）哪天结束？");
+
+        assertTrue(evidence.contains("Release: 4.0 | OSS support: Ends in 1 month (31 Dec 2026)"), evidence);
+        assertTrue(evidence.split("\\n").length <= 3, evidence);
+    }
+
+    @Test
+    void versionNumberAfterProductNameSelectsItsTableRow() {
+        // postgresql.org/support/versioning：两段介绍都含 PostgreSQL，过去 “13” 不算查询词，选中的是表格第一行（19）。
+        String html = """
+                <html><body><main>
+                  <p>The PostgreSQL Global Development Group releases a new major version about once a year.</p>
+                  <p>The PostgreSQL Global Development Group supports a major version for 5 years after its initial release.</p>
+                  <table>
+                    <tr><th>Version</th><th>Supported</th><th>Final Release</th></tr>
+                    <tr><td>19</td><td>Yes</td><td>November 19, 2031</td></tr>
+                    <tr><td>14</td><td>No</td><td>November 12, 2026</td></tr>
+                    <tr><td>13</td><td>No</td><td>November 13, 2025</td></tr>
+                  </table>
+                </main></body></html>
+                """;
+
+        String evidence = WebPageFetcher.extractEvidence(Jsoup.parse(html),
+                ResearchTaskScheduler.pageQuery("该版本是否仍在官方社区支持期内", "PostgreSQL 13 官方支持截止日期"));
+
+        assertTrue(evidence.contains("Version: 13 | Supported: No | Final Release: November 13, 2025"), evidence);
+    }
+
+    @Test
+    void numberMatchesWholeNumbersAndPrefersTheRowMentioningItMost() {
+        // 实测：15 版那一行的 “October 13, 2022” 也含 13，同分时按页面顺序选中了 15 版；无关的 19 版也被拿来凑数。
+        String html = """
+                <html><body><main>
+                  <p>The PostgreSQL Global Development Group supports a major version for 5 years after its initial release.</p>
+                  <table>
+                    <tr><th>Version</th><th>Current minor</th><th>First Release</th><th>Final Release</th></tr>
+                    <tr><td>19</td><td>19.0</td><td>November 19, 2026</td><td>November 19, 2031</td></tr>
+                    <tr><td>15</td><td>15.20</td><td>October 13, 2022</td><td>November 11, 2027</td></tr>
+                    <tr><td>14</td><td>14.20</td><td>September 30, 2021</td><td>November 12, 2026</td></tr>
+                    <tr><td>13</td><td>13.23</td><td>September 24, 2020</td><td>November 13, 2025</td></tr>
+                    <tr><td>12</td><td>12.22</td><td>October 3, 2019</td><td>November 21, 2024 (2013 build)</td></tr>
+                  </table>
+                </main></body></html>
+                """;
+
+        String evidence = WebPageFetcher.extractEvidence(Jsoup.parse(html), "PostgreSQL 13 是否仍在官方支持期内");
+
+        assertTrue(evidence.contains("Version: 13 | Current minor: 13.23"), evidence);
+        assertFalse(evidence.contains("Version: 19"), evidence);
+        assertFalse(evidence.contains("Version: 12"), evidence);
+    }
+
+    @Test
+    void pageQueryAddsTheRewrittenSearchQueryOnce() {
+        assertEquals("该版本是否受支持 PostgreSQL 13", ResearchTaskScheduler.pageQuery("该版本是否受支持", "PostgreSQL 13"));
+        assertEquals("PostgreSQL 13 是否受支持", ResearchTaskScheduler.pageQuery("PostgreSQL 13 是否受支持", "PostgreSQL 13"));
+        assertEquals("问题", ResearchTaskScheduler.pageQuery("问题", null));
+    }
+
+    @Test
+    void labelsRowHeaderCellsAndKeepsHeaderlessRows() {
+        String labelled = """
+                <main><table>
+                  <tr><th>Type</th><th>Max dimensions</th></tr>
+                  <tr><th>vector</th><td>2,000</td></tr>
+                </table></main>
+                """;
+        String headerless = "<main><table><tr><td>halfvec</td><td>4,000</td></tr></table></main>";
+
+        assertTrue(WebPageFetcher.extractEvidence(Jsoup.parse(labelled), "HNSW 对 vector 类型最多支持多少维")
+                .contains("Type: vector | Max dimensions: 2,000"));
+        assertEquals("halfvec | 4,000",
+                WebPageFetcher.extractEvidence(Jsoup.parse(headerless), "HNSW 对 halfvec 类型最多支持多少维"));
+    }
+
+    @Test
+    void layoutTableTextIsKeptOnceAndShortSingleCellsStillDropped() {
+        String html = """
+                <html><body><main><table>
+                  <tr><td><p>The product release date was September 29, 2026, according to this report.</p></td></tr>
+                  <tr><td>Menu</td></tr>
+                </table></main></body></html>
+                """;
+
+        String evidence = WebPageFetcher.extractEvidence(Jsoup.parse(html), "product release date");
+
+        assertEquals("The product release date was September 29, 2026, according to this report.", evidence);
+    }
+
+    @Test
+    void labelsMarkdownTableRowsFromExtractedText() {
+        String text = """
+                Spring Boot release lifecycle overview for every supported branch.
+                | Release | Released | Latest |
+                | --- | --- | --- |
+                | 4.1 | 30 Jun 2026 | 4.1.3 (19 Nov 2026) |
+                Text after the table resets the header context completely.
+                """;
+
+        String evidence = WebPageFetcher.extractEvidenceFromText(text, "截至 2026-11-21，Spring Boot 最新正式版本号及其发布日期");
+
+        assertTrue(evidence.contains("Release: 4.1 | Released: 30 Jun 2026 | Latest: 4.1.3 (19 Nov 2026)"), evidence);
+        assertFalse(evidence.contains("---"), evidence);
+    }
+
+    @Test
     void stillDropsUnrelatedShortHeadingsAndShortBodyText() {
         String html = """
                 <html><body><main>

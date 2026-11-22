@@ -28,7 +28,12 @@ import java.util.regex.Pattern;
 @Service
 public final class WebPageFetcher {
 
-    private static final Pattern QUERY_TERM = Pattern.compile("[\\p{IsHan}]+|[a-zA-Z0-9]{3,}");
+    // 版本号（如 4.0、3.0.6）单独作为查询词，否则会因为每段都不足三个字符被忽略。
+    private static final Pattern QUERY_TERM = Pattern.compile("[\\p{IsHan}]+|\\d+(?:\\.\\d+)+|[a-zA-Z0-9]{3,}");
+    // 紧跟产品名的版本号（如 PostgreSQL 13、PG13、Java 17）也作为查询词；单个数字太常见，不加入。
+    private static final Pattern NAMED_NUMBER = Pattern.compile("[a-z][a-z+#-]*\\s?(\\d{1,3}(?:\\.\\d+)*)(?![\\d.])");
+    private static final Pattern NUMERIC = Pattern.compile("\\d+(?:\\.\\d+)*");
+    private static final Pattern MARKDOWN_SEPARATOR = Pattern.compile("\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)*\\|?\\s*");
     private static final int MAX_PASSAGES = 3;
     static final int MAX_PASSAGE_CHARS = 700;
     static final int MAX_REDIRECTS = 3;
@@ -202,10 +207,13 @@ public final class WebPageFetcher {
             return "";
         }
         List<TextBlock> blocks = new ArrayList<>();
-        for (Element element : main.select("p, li, h1, h2, h3, td")) {
+        // 表格按行取：单元格单独成块时，版本号、日期这类短单元格会被长度规则丢掉，留下的单元格也失去所在行的含义。
+        for (Element element : main.select("p, li, h1, h2, h3, tr")) {
+            // 单元格里的段落、列表和嵌套表格已经包含在所在行里。
+            if (element.closest("td, th") != null) continue;
             String tag = element.normalName();
-            blocks.add(new TextBlock(element.text(),
-                    tag.equals("h1") || tag.equals("h2") || tag.equals("h3")));
+            blocks.add(tag.equals("tr") ? tableRow(element) : new TextBlock(element.text(),
+                    tag.equals("h1") || tag.equals("h2") || tag.equals("h3"), false));
         }
         String passage = rankPassages(blocks, query);
         if (!passage.isBlank()) {
@@ -224,8 +232,21 @@ public final class WebPageFetcher {
             return "";
         }
         List<TextBlock> blocks = new ArrayList<>();
-        for (String line : text.split("\\R")) {
-            blocks.add(new TextBlock(line, false));
+        String[] lines = text.split("\\R");
+        List<String> headers = List.of();
+        for (int i = 0; i < lines.length; i++) {
+            if (MARKDOWN_SEPARATOR.matcher(lines[i]).matches()) continue;
+            List<String> cells = markdownCells(lines[i]);
+            if (cells.isEmpty()) {
+                headers = List.of();
+                blocks.add(new TextBlock(lines[i], false, false));
+            }
+            else if (i + 1 < lines.length && MARKDOWN_SEPARATOR.matcher(lines[i + 1]).matches()) {
+                headers = cells;
+            }
+            else {
+                blocks.add(row(headers, cells));
+            }
         }
         String passage = rankPassages(blocks, query);
         if (!passage.isBlank()) {
@@ -242,17 +263,32 @@ public final class WebPageFetcher {
         int index = 0;
         for (TextBlock block : blocks) {
             String value = block.text().strip().replaceAll("\\s+", " ");
-            if (value.length() >= 30 || (block.heading() && score(value, terms) > 0)) {
-                passages.add(new Passage(index++, selectPassage(value, terms)));
+            if (value.length() >= 30 || block.tableRow() || (block.heading() && score(value, terms) > 0)) {
+                passages.add(new Passage(index++, selectPassage(value, terms), block.tableRow()));
             }
         }
         if (passages.isEmpty()) {
             return "";
         }
-        return passages.stream()
-                .sorted(Comparator.<Passage>comparingInt(p -> score(p.text(), terms)).reversed()
-                        .thenComparingInt(Passage::index))
-                .limit(MAX_PASSAGES)
+        // 逐个挑选：先看能补上多少尚未命中的查询词，再看命中的不同词数和出现次数，同分取靠前的段落。
+        // 只按总命中数排序时，几段重复产品名的标题和介绍会挤掉含其他关键条件的段落（例如表格行）。
+        // 不含任何查询词的表格行不拿来凑数：它们脱离问题后只会误导（例如问 13 版却给出第一行的 19 版）。
+        List<Passage> remaining = new ArrayList<>(passages.stream()
+                .filter(p -> !p.tableRow() || score(p.text(), terms) > 0).toList());
+        List<Passage> chosen = new ArrayList<>();
+        Set<String> covered = new HashSet<>();
+        while (chosen.size() < MAX_PASSAGES && !remaining.isEmpty()) {
+            Passage best = remaining.stream().max(Comparator
+                    .<Passage>comparingInt(p -> score(p.text(), terms) - score(p.text(), covered))
+                    .thenComparingInt(p -> score(p.text(), terms))
+                    .thenComparingInt(p -> occurrences(p.text(), terms))
+                    .thenComparing(Comparator.comparingInt(Passage::index).reversed())).orElseThrow();
+            remaining.remove(best);
+            chosen.add(best);
+            String lower = best.text().toLowerCase(Locale.ROOT);
+            terms.stream().filter(term -> matches(lower, term) > 0).forEach(covered::add);
+        }
+        return chosen.stream()
                 .sorted(Comparator.comparingInt(Passage::index))
                 .map(Passage::text)
                 .collect(java.util.stream.Collectors.joining("\n"));
@@ -328,7 +364,12 @@ public final class WebPageFetcher {
 
     private static Set<String> queryTerms(String query) {
         Set<String> terms = new HashSet<>();
-        Matcher matcher = QUERY_TERM.matcher(query == null ? "" : query.toLowerCase(Locale.ROOT));
+        String lower = query == null ? "" : query.toLowerCase(Locale.ROOT);
+        Matcher named = NAMED_NUMBER.matcher(lower);
+        while (named.find()) {
+            if (named.group(1).length() >= 2) terms.add(named.group(1));
+        }
+        Matcher matcher = QUERY_TERM.matcher(lower);
         while (matcher.find()) {
             String token = matcher.group();
             if (Character.UnicodeScript.of(token.codePointAt(0)) == Character.UnicodeScript.HAN) {
@@ -347,14 +388,72 @@ public final class WebPageFetcher {
         String lower = passage.toLowerCase(Locale.ROOT);
         int score = 0;
         for (String term : terms) {
-            if (lower.contains(term)) score++;
+            if (matches(lower, term) > 0) score++;
         }
         return score;
     }
 
-    private record TextBlock(String text, boolean heading) {
+    private static int occurrences(String passage, Set<String> terms) {
+        String lower = passage.toLowerCase(Locale.ROOT);
+        return terms.stream().mapToInt(term -> matches(lower, term)).sum();
     }
 
-    private record Passage(int index, String text) {
+    /** 词在文本中出现的次数。数字和版本号按完整数字计：13 不算 2013、130 里的，但算 13.23（13 的小版本）里的。 */
+    private static int matches(String lower, String term) {
+        boolean numeric = NUMERIC.matcher(term).matches();
+        int count = 0;
+        for (int i = lower.indexOf(term); i >= 0; i = lower.indexOf(term, i + 1)) {
+            int end = i + term.length();
+            if (!numeric || ((i == 0 || !(Character.isDigit(lower.charAt(i - 1)) || lower.charAt(i - 1) == '.'))
+                    && (end == lower.length() || !Character.isDigit(lower.charAt(end))))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** 一行表格合成一个块：首行全是表头单元格时写成“表头: 值”，用 | 分隔；表头行本身不单独成块。 */
+    private static TextBlock tableRow(Element row) {
+        Element table = row.closest("table");
+        Element first = table == null ? null : table.getElementsByTag("tr").stream()
+                .filter(tr -> tr.closest("table") == table).findFirst().orElse(null);
+        List<Element> cells = cells(row);
+        boolean headerRow = first != null && cells(first).stream().allMatch(cell -> cell.normalName().equals("th"));
+        if (headerRow && first == row) return new TextBlock("", false, false);
+        List<String> headers = headerRow ? cells(first).stream().map(cell -> cell.text()).toList() : List.of();
+        return row(headers, cells.stream().map(cell -> cell.text()).toList());
+    }
+
+    private static List<Element> cells(Element row) {
+        return row.children().stream()
+                .filter(cell -> cell.normalName().equals("td") || cell.normalName().equals("th")).toList();
+    }
+
+    /** 两个以上非空单元格的行即使很短也保留；只有一个单元格时（例如用表格排版的正文）按普通段落处理。 */
+    private static TextBlock row(List<String> headers, List<String> cells) {
+        List<String> parts = new ArrayList<>();
+        for (int i = 0; i < cells.size(); i++) {
+            String value = cells.get(i).strip().replaceAll("\\s+", " ");
+            if (value.isEmpty()) continue;
+            String header = headers.size() == cells.size() ? headers.get(i).strip().replaceAll("\\s+", " ") : "";
+            parts.add(header.isEmpty() || header.equals(value) ? value : header + ": " + value);
+        }
+        return new TextBlock(String.join(" | ", parts), false, parts.size() >= 2);
+    }
+
+    /** Markdown 表格行（以 | 开头）拆成单元格；不是表格行时返回空列表。 */
+    private static List<String> markdownCells(String line) {
+        String value = line.strip();
+        if (!value.startsWith("|")) return List.of();
+        value = value.substring(1);
+        if (value.endsWith("|")) value = value.substring(0, value.length() - 1);
+        List<String> cells = java.util.Arrays.stream(value.split("\\|", -1)).map(String::strip).toList();
+        return cells.size() >= 2 ? cells : List.of();
+    }
+
+    private record TextBlock(String text, boolean heading, boolean tableRow) {
+    }
+
+    private record Passage(int index, String text, boolean tableRow) {
     }
 }

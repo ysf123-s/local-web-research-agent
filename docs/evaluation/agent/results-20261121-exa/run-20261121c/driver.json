@@ -1,0 +1,24 @@
+{
+  "started": "2026-11-21T14:52:14Z",
+  "variants": {
+    "old-tavily": {
+      "state": "done",
+      "started": "2026-11-21T14:52:14Z",
+      "exit": 0,
+      "finished": "2026-11-21T15:11:23Z"
+    },
+    "old-exa": {
+      "state": "done",
+      "started": "2026-11-21T15:11:23Z",
+      "exit": 0,
+      "finished": "2026-11-21T15:29:36Z"
+    },
+    "new-exa": {
+      "state": "done",
+      "started": "2026-11-21T15:29:36Z",
+      "exit": 0,
+      "finished": "2026-11-21T15:48:38Z"
+    }
+  },
+  "finished": "2026-11-21T15:48:38Z"
+}

@@ -50,6 +50,10 @@ public final class TaskToolbox {
     private final ResearchTaskScheduler.TaskCallCounts callCounts;
     private final int maxPages;
     private final SkillRegistry skills;
+    // 读正文时挑段落用的查询：子任务问题加上按前置结果改写的检索词（含具体版本号等）。
+    private final String pageQuery;
+    // 模型最近一次自己写的检索词，通常带着它当前要找的具体版本号、日期。
+    private String lastWebQuery = "";
     private final Set<String> loadedSkills = new LinkedHashSet<>();
     private final ResearchTaskEvidenceCheck evidenceCheck = new ResearchTaskEvidenceCheck();
 
@@ -68,8 +72,9 @@ public final class TaskToolbox {
             HybridRetrievalService retrievalService, AiSearchService aiSearchService,
             WebSourceCheckService sourceCheckService, ConversationEventStore eventStore, ResearchStopStore stopStore,
             ResearchTaskScheduler.ToolCallBudget budget, ResearchTaskScheduler.TaskCallCounts callCounts,
-            int maxPages, SkillRegistry skills) {
+            int maxPages, SkillRegistry skills, String queryHint) {
         this.task = task;
+        this.pageQuery = ResearchTaskScheduler.pageQuery(task.question(), queryHint);
         this.taskId = task.id().trim();
         this.source = source;
         this.threadId = threadId;
@@ -110,7 +115,8 @@ public final class TaskToolbox {
         AiSearchService.WebSource result;
         try {
             // fetchAll 带整体截止时间，防止 DNS 等不受套接字超时约束的等待拖住整个任务。
-            result = sourceCheckService.fetchAll(List.of(candidate), task.question()).get(0);
+            result = sourceCheckService.fetchAll(List.of(candidate),
+                    ResearchTaskScheduler.pageQuery(pageQuery, lastWebQuery)).get(0);
         }
         catch (RuntimeException exception) {
             result = candidate.failed(message(exception));
@@ -231,6 +237,7 @@ public final class TaskToolbox {
     private Map<String, Object> searchWeb(String query, String trigger) {
         String text = normalize(query);
         if (text.isBlank()) return reply("ERROR", "检索词不能为空", List.of());
+        lastWebQuery = text;
         String callId = begin("ai_web_search", Channel.WEB, arguments("query", text, trigger));
         if (callId == null) return budgetReply();
         try {
