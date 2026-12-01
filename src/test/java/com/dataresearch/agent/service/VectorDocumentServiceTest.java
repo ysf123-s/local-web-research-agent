@@ -258,6 +258,121 @@ class VectorDocumentServiceTest {
         verify(pgJdbc).batchUpdate(anyString(), any(BatchPreparedStatementSetter.class));
     }
 
+    @Test
+    void childrenAreSmallAndOverlapWithinAParent() {
+        String body = "a".repeat(1000);
+        service.index("doc.md", "LOCAL", "# Long\n" + body);
+
+        List<Document> documents = addedDocuments();
+        String parent = String.valueOf(documents.get(0).getMetadata().get("parentText"));
+        assertTrue(documents.size() > 1);
+        for (int i = 0; i < documents.size(); i++) {
+            Document document = documents.get(i);
+            assertTrue(document.getText().length() <= VectorDocumentService.CHILD_SIZE);
+            assertEquals(parent, document.getMetadata().get("parentText"));
+            if (i > 0) {
+                int start = (int) document.getMetadata().get("startOffset");
+                int previousEnd = (int) documents.get(i - 1).getMetadata().get("endOffset");
+                assertEquals(VectorDocumentService.CHILD_OVERLAP, previousEnd - start);
+            }
+        }
+    }
+
+    @Test
+    void longSectionIsSplitIntoBoundedParentsAtBlankLines() {
+        String paragraph = "p".repeat(1200);
+        String content = "# Big\n" + paragraph + "\n\n" + paragraph + "\n\n" + paragraph;
+        service.index("doc.md", "LOCAL", content);
+
+        List<Document> documents = addedDocuments();
+        Map<Object, Document> parents = firstChildPerParent(documents);
+        assertEquals(3, parents.size());
+        List<Document> firsts = List.copyOf(parents.values());
+        assertTrue(text(firsts.get(0)).startsWith("# Big"));
+        assertEquals(paragraph, text(firsts.get(1)));
+        assertEquals(paragraph, text(firsts.get(2)));
+        assertEquals(List.of("Big", "Big（第 2 部分）", "Big（第 3 部分）"),
+                firsts.stream().map(document -> document.getMetadata().get("parentTitle")).toList());
+        int offset = (int) firsts.get(1).getMetadata().get("startOffset");
+        assertEquals(paragraph, content.substring(offset, offset + paragraph.length()));
+    }
+
+    @Test
+    void paragraphWithoutBreaksIsCutAtSentenceEnds() {
+        String sentence = "这是一句完整的话。";
+        service.index("doc.md", "LOCAL", sentence.repeat(400));
+
+        Map<Object, Document> parents = firstChildPerParent(addedDocuments());
+        assertTrue(parents.size() > 1);
+        for (Document document : parents.values()) {
+            String parent = text(document);
+            assertTrue(parent.length() <= VectorDocumentService.PARENT_MAX);
+            assertTrue(parent.startsWith("这是") && parent.endsWith("。"), parent);
+        }
+    }
+
+    @Test
+    void blankLinesInsideCodeBlocksAreNotCutPoints() {
+        String code = "```bash\n" + "echo step\n\n".repeat(60) + "```\n";
+        String content = "# Guide\n" + "a".repeat(1500) + "\n\n" + code + "\n" + "b".repeat(500);
+        service.index("doc.md", "LOCAL", content);
+
+        Map<Object, Document> parents = firstChildPerParent(addedDocuments());
+        assertTrue(parents.size() > 1);
+        assertTrue(parents.values().stream().anyMatch(document -> text(document).contains(code.strip())));
+        parents.values().forEach(document ->
+                assertTrue(text(document).length() <= VectorDocumentService.PARENT_MAX));
+    }
+
+    @Test
+    void oversizedCodeBlockIsCutBetweenLines() {
+        StringBuilder code = new StringBuilder("```\n");
+        for (int i = 0; i < 300; i++) {
+            code.append(String.format("line-%04d\n", i));
+        }
+        service.index("doc.md", "LOCAL", "# Code\n" + code + "```");
+
+        Map<Object, Document> parents = firstChildPerParent(addedDocuments());
+        assertTrue(parents.size() >= 2);
+        for (Document document : parents.values()) {
+            assertTrue(text(document).length() <= VectorDocumentService.PARENT_MAX);
+            for (String line : text(document).split("\n")) {
+                assertTrue(line.matches("line-\\d{4}|```|# Code"), line);
+            }
+        }
+    }
+
+    @Test
+    void paragraphLongerThanTheParentLimitIsHardSplit() {
+        service.index("doc.md", "LOCAL", "x".repeat(7000));
+
+        List<Integer> lengths = firstChildPerParent(addedDocuments()).values().stream()
+                .map(document -> text(document).length()).toList();
+        assertEquals(List.of(2000, 2000, 2000, 1000), lengths);
+    }
+
+    private Map<Object, Document> firstChildPerParent(List<Document> documents) {
+        Map<Object, Document> parents = new java.util.LinkedHashMap<>();
+        documents.forEach(document -> parents.putIfAbsent(document.getMetadata().get("parentId"), document));
+        return parents;
+    }
+
+    private String text(Document document) {
+        return String.valueOf(document.getMetadata().get("parentText"));
+    }
+
+    @Test
+    void cutsNeverSplitASurrogatePair() {
+        String emoji = "\uD83D\uDE00";
+        service.index("doc.md", "LOCAL", "x".repeat(399) + emoji.repeat(300));
+
+        for (Document document : addedDocuments()) {
+            String text = document.getText();
+            assertFalse(Character.isLowSurrogate(text.charAt(0)));
+            assertFalse(Character.isHighSurrogate(text.charAt(text.length() - 1)));
+        }
+    }
+
     private List<String> parentTitles(List<Document> documents) {
         return documents.stream().map(document -> String.valueOf(document.getMetadata().get("parentTitle")))
                 .toList();
